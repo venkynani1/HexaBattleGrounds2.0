@@ -1,0 +1,127 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Office Shadows</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:740px;padding:20px;color:#f5f5e9;background:radial-gradient(ellipse at top right,#203630,transparent 55%),#0b1214;font:16px/1.5 system-ui;min-height:100vh}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+header,small,label{font: bold 12px/1.6 monospace;letter-spacing:1px;color:#b1c6bf;text-transform:uppercase}
+h1{font:1000 clamp(48px,12vw,88px)/.93 system-ui;letter-spacing:-.065em;margin:38px 0 16px}
+em,strong,summary,header b{color:#c5fa68;font-style:normal}h2{margin:4px 0;letter-spacing:-1px}p{color:#bbccc7;margin:10px 0}
+section,details{border:1px solid #344647;padding:18px;background:#152123;border-radius:17px;margin:16px 0}
+input,select,button{font:600 16px system-ui;padding:13px 14px;border-radius:10px;border:1px solid #425658;background:#0b1518;color:white;max-width:100%;margin:5px 0}
+input,select{width:100%;margin-bottom:14px}button,summary{cursor:pointer}button{background:#304345;border:none;flex:auto}
+.go{background:#c5fa68;color:#13201d;width:100%}.hot{background:#ff906c;color:#151b1a}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.tile{background:#223235;padding:12px;border-radius:10px;overflow-wrap:anywhere}.here{outline:2px solid #c5fa68}
+canvas{width:min(100%,310px);image-rendering:pixelated;display:block;margin:10px auto}
+dialog{width:min(96%,540px);background:#112022;color:white;border:none;border-radius:18px}dialog::backdrop{background:#000c}
+.view{position:relative}video{width:100%;display:block}.view:after{content:'＋';font:36px monospace;display:grid;place-items:center;position:absolute;inset:25%;border:2px solid #cbff69;color:#c5fa68}
+#notice{position:sticky;top:8px;background:#fdca86;color:#0c1316;border-radius:10px;padding:10px;z-index:3}#notice:empty{display:none}
+@media print{body{background:white;color:black}body>*:not(#sheet){display:none!important}#sheet{display:grid;grid-template-columns:1fr 1fr}article{break-inside:avoid;text-align:center;border:1px dashed gray;padding:8mm}canvas{width:50mm}}
+</style>
+<header><b>◈ OFFICE SHADOWS</b> CAMPUS SERIES / 01</header><div id=notice role=status></div><main></main><div id=sheet hidden></div>
+<dialog id=modal><div id=content></div><button onclick="modal.close()">Close</button></dialog>
+<script src="/jsQR.js"></script>
+<script>
+const $=id=>document.getElementById(id),main=document.querySelector('main'),roles=['Gunner','Scout','Decoder','Medic']
+let pin=sessionStorage.pin,token=localStorage.token,state,timer,busy=false,stream,detector
+const el=(id,placeholder,extra='')=>'<input id="'+id+'" placeholder="'+placeholder+'" '+extra+'>'
+const val=id=>$(id).value.trim()
+const btn=(label,js,cls='')=>'<button class="'+cls+'" onclick="'+js+'">'+label+'</button>'
+function tell(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',5000)}
+async function api(action,data={}){
+ const r=await fetch('/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,pin,...data}),signal:AbortSignal.timeout(8000)})
+ let o=await r.json();if(o.error)throw Error(o.error);return o
+}
+function login(join=false){
+main.innerHTML='<h1>OFFICE<br><em>SHADOWS</em></h1><p>Four roles. Six stations. One final vault.</p><section><div class=row>'+btn('Create squad','login()',join?'':'hot')+btn('Join squad','login(true)',join?'hot':'')+'</div><br><label>Callsign</label>'+el('user','Night Owl','maxlength=24')+'<label>'+(join?'Invite code':'Squad name')+'</label>'+el('team',join?'8 characters':'Sentinels')+'<label>Role</label><select id=role>'+roles.map(r=>'<option>'+r+'</option>').join('')+'</select>'+btn('Enter lobby →','enter('+join+')','go')+'</section><details><summary>Host controls</summary>'+el('pass','Host PIN','type=password')+btn('Open console','hostLogin()')+'</details><p>Walk only. Stop before using the camera. Scan consenting players’ badges in designated areas only.</p>'
+}
+async function hostLogin(){pin=val('pass');if(!pin)return;sessionStorage.pin=pin;await refresh()}
+async function enter(join){if(busy)return;busy=true;try{let r=await api('join',{user:val('user'),role:val('role'),[join?'code':'title']:val('team')});localStorage.token=token=r.token}catch(e){tell(e.message)}busy=false;refresh()}
+async function act(action,data={}){
+ if(busy)return;busy=true
+ try{let o=await api(action,data);tell(o.note||'Updated');modal.close()}catch(e){if(modal.open)$('feedback').textContent=e.message;else tell(e.message)}
+ busy=false;refresh()
+}
+function popup(html){content.innerHTML=html+'<p id=feedback></p>';modal.showModal()}
+function setup(){popup('<h2>Station labels</h2><p>First station hosts the final vault. Use letters, digits, spaces or ._-</p>'+state.stations.map((x,i)=>el('s'+i,'Station','value="'+x.name.replace(' ·','')+'"')).join('')+btn('Save','act(\'map\',{names:state.stations.map((_,i)=>val(\'s\'+i))})','go'))}
+function start(){popup('<h2>Deployment</h2><select id=mins><option>75</option><option>60</option><option>90</option></select><select id=delay><option>7 minutes</option><option>5 minutes</option></select>'+btn('Launch operation',"act('start',{minutes:+val('mins'),fast:val('delay')[0]==5})",'go')+btn('Practice · 5 seconds + 5 minutes',"act('start',{practice:true})"))}
+async function qr(key){
+ let rows=await api('qr',{key}),c=document.createElement('canvas');c.width=c.height=(rows.length+8)*10
+ let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black'
+ rows.forEach((row,y)=>[...row].forEach((v,x)=>{if(+v)ctx.fillRect((x+4)*10,(y+4)*10,10,10)}));return c
+}
+async function cards(){sheet.innerHTML='';for(let z of state.stations){let a=document.createElement('article');a.innerHTML='<b>'+z.name+'</b>';a.append(await qr(z.key),z.key);sheet.append(a)}window.print()}
+async function badge(){popup('<h2>My target badge</h2>Show this screen to an opposing Gunner.');content.append(await qr(state.p.badge))}
+modal.onclose=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null}
+async function camera(fire){
+ popup('<div class=view><video id=cam autoplay playsinline muted></video></div><p>Centre one QR inside the frame. Stand still.</p>'+btn(fire?'◎ FIRE':'Read station','readCode('+fire+')','go')+(fire?'':el('manual','Printed station code')+btn('Check in',"act('scan',{key:val('manual').toUpperCase()})")))
+ try{
+ let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+ if(!$('cam')||!modal.open){s.getTracks().forEach(t=>t.stop());return}
+ stream=s;cam.srcObject=s;await cam.play()
+ if(!window.jsQR&&window.BarcodeDetector)detector=new BarcodeDetector({formats:['qr_code']})
+ if(!window.jsQR&&!detector)throw Error()
+ }catch{feedback.textContent='Check HTTPS, camera permission and jsQR installation.'}
+}
+async function readCode(fire){
+ try{
+ let v=$('cam'),w=v.videoWidth,h=v.videoHeight,c=document.createElement('canvas'),s=Math.min(w,h)
+ if(!s)throw Error()
+ c.width=c.height=s;let ctx=c.getContext('2d');ctx.drawImage(v,(w-s)/2,(h-s)/2,s,s,0,0,s,s)
+ let key,x,y
+ if(window.jsQR){let r=jsQR(ctx.getImageData(0,0,s,s).data,s,s);key=r.data;let l=r.location;x=(l.topLeftCorner.x+l.bottomRightCorner.x)/2;y=(l.topLeftCorner.y+l.bottomRightCorner.y)/2}
+ else{let [r]=await detector.detect(c);key=r.rawValue;let l=r.boundingBox;x=l.x+l.width/2;y=l.y+l.height/2}
+ if(Math.abs(x-s/2)>s/4||Math.abs(y-s/2)>s/4)throw Error()
+ await act(fire?'fire':'scan',{key})
+ }catch{feedback.textContent='No lock. Centre the badge and try again.'}
+}
+function render(o){
+ let {phase,board,remaining,p,t,zones,active,clock,roster}=o
+ let m='<section><div class=row><small>Operation / '+phase+'</small><strong>'+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+'</strong></div>'
+ if(pin){
+ m+='<h2>Mission control</h2><div class=row>'
+ if(phase==='Lobby')m+=btn('Edit stations','setup()')+btn('Start','start()','hot')
+ if(phase==='Paused')m+=btn('Resume',"act('resume')")
+ if(['Live','Deploy','Core'].includes(phase))m+=btn('Pause',"act('pause')",'hot')
+ if(phase!=='Results')m+=btn('End',"confirm('End match?')&&act('end')")
+ else m+=btn('New match',"confirm('Clear all squads?')&&act('reset')")
+ m+=btn('Print station QRs','cards()')+'</div>'+o.stations.map(z=>'<p>'+z.name+' · '+z.key+'</p>').join('')
+ }else{
+ m+='<h2>'+t.title+' / '+t.points+' pts</h2><p>'+p.user+' · '+p.role+' · '+p.hp+' HP</p>'
+ if(phase==='Core')m+='<p>Final vault · 300 points. Check in at the first station.</p>';if(phase==='Lobby')m+='Invite <strong>'+t.code+'</strong> · Share with three teammates'
+ if(phase==='Deploy')m+='<strong>Spawn → '+zones[t.spawn]+'</strong><p>'+ (p.ready?'Checked in':'Walk there and scan. Late arrivals can still play.')+'</p>'
+ if(['Live','Core','Deploy'].includes(phase)){
+ if(!p.hp)m+='<h2>Recovery · '+Math.max(0,p.back-clock)+'s</h2>'
+ else{
+ m+=btn('Scan checkpoint','camera(false)','go')
+ if(active){
+ m+='<p>'+zones[p.zone]+' · '+(p.until-clock)+'s left here</p>'+btn('Show target badge','badge()')
+ if(p.role==='Gunner')m+='<div class=row>'+btn('◎ Aim · '+p.ammo+'/8','camera(true)','hot')+btn('Reload',"act('reload')")+'</div>'
+ if(p.role==='Scout')m+='<p>Nearby enemy check-ins · '+o.signals+'</p>'
+ if(p.role==='Medic')for(let x of roster)if(x.hp<100)m+=btn('Heal '+x.role,"act('heal',{target:'"+x.role+"'})")
+ if(o.event)m+=btn('⚡ Signal '+(o.round+1)+' · +60 pts','signalTask()','hot')
+ if(o.clues)m+='<section><small>'+(phase==='Core'?'Shadow Core · 300':'Team vault')+'</small><h2>'+o.clues.map(x=>x||'·').join(' ')+'</h2>Combine digits in Gunner, Scout, Decoder, Medic order.'+btn('Enter code',"solve()")+'</section>'
+ else m+='<p>Vault cleared. Explore the next station.</p>'
+ }}
+ m+='<p>Open stations · ★ bonus vault +150</p><div class=grid>'+zones.map((x,i)=>'<div class="tile '+(p.zone===i?'here':'')+'">'+(o.boost===i?'★ ':'')+x+(t.done.includes(i)?' ✓':'')+'</div>').join('')+'</div>'
+ }
+ m+='<hr>'+roster.map(x=>'<p>'+x.role+' / '+x.user+' · '+x.hp+' HP '+(x.ready?'✓':'')+'</p>').join('')
+ }
+ m+='</section><section><small>'+(phase==='Results'?'Final standings · equal scores share rank':'Squad standings')+'</small>'+board.map(x=>'<div class=row><p>'+x.title+' · '+x.count+'/4 '+(x.core?'◆':'')+'</p><strong>'+x.points+'</strong></div>').join('')+'</section>'
+ if(pin)m+=btn('Exit console','sessionStorage.clear();location.reload()')
+ main.innerHTML=m
+}
+function signalTask(){
+ let n=state.round
+ popup('<h2>Intercepted signal</h2>'+state.event+el('answer','Answer','inputmode=numeric')+btn('Submit',"act('event',{round:"+n+",answer:val('answer')})",'go'))
+}
+function solve(){popup(el('answer','Four digits','inputmode=numeric maxlength=4')+btn('Unlock',"act('solve',{answer:val('answer')})",'go'))}
+let reading=false
+async function refresh(){
+ if(reading||busy||!pin&&!token)return
+ reading=true
+ try{let o=await api('state');state=o;render(o)}
+ catch(e){if(e.message==='Session expired'){if(pin){sessionStorage.removeItem('pin');pin=null}else{localStorage.removeItem('token');token=null}login();tell('Check PIN or rejoin the lobby')}else tell('Reconnecting…')}
+ finally{reading=false}
+}
+if(pin||token)refresh();else login()
+setInterval(()=>{if(!document.hidden)refresh()},1500)
+</script></html>

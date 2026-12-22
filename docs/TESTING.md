@@ -40,6 +40,13 @@ Use at least two Android phones and two iPhones, one of them old, over the real 
 | Play for 75 minutes | Phones stay usable. Note the battery used. |
 | All players online together | No "Reconnecting" across many phones |
 
+## On the live server (Vercel and Neon), 22 December 2026
+
+Checked: the pages open without a login wall, the host password works, the database answers, and 8 simulated phones joined and played for about
+35 seconds. The Game Master then paused and ended that match, so a full match, the finale, and reconnecting when Vercel closes a connection
+after five minutes are **not yet checked there**. They are checked on one computer, with two servers sharing a match.
+Do not run large simulations against Vercel: its fair-use rules do not allow load tests.
+
 ## Run the tests
 
 ```

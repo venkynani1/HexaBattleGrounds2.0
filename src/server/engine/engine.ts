@@ -19,6 +19,17 @@ const ABSENT_AFTER_MS = 180_000;
 
 const emptyStats = (): PlayerStats => ({ shots: 0, hits: 0, knockouts: 0, downs: 0, healed: 0, revives: 0, missions: 0, stations: 0 });
 
+export const newSquad = (name: string): Squad => ({
+  id: newId(), name, code: readableCode(6), score: 0, knockouts: 0, spawnId: null, visited: [], items: {}, missions: {}, core: null, pulse: null, broadcasts: {},
+});
+
+export const newPlayer = (squadId: string, name: string, role: Role, config: GameConfig): Player => ({
+  id: newId(), squadId, name, role, ready: false, online: false, offlineSince: 0,
+  hp: config.maxHp, shield: 0, ammo: config.ammo, nextShotAt: 0, reloadUntil: 0, skillAt: 0, reviveAt: 0, pulseAt: 0,
+  recoverAt: null, recovery: null, protectedUntil: 0, presence: null, lastStationId: null, nextStationAt: 0, deployed: false,
+  badgeTag: null, badScans: 0, scanLockedUntil: 0, stats: emptyStats(),
+});
+
 export function createMatch(config: GameConfig): MatchState {
   return {
     id: newId(), code: readableCode(6), status: 'lobby', config, secret: newSecret(),
@@ -195,9 +206,7 @@ export class Engine {
       const squads = Object.values(s.squads);
       must(squads.length < MAX_SQUADS, 'full', `This match is full at ${MAX_SQUADS} squads`);
       must(!squads.some((q) => same(q.name, name)), 'squad_taken', 'That squad name is taken');
-      squad = {
-        id: newId(), name, code: readableCode(6), score: 0, knockouts: 0, spawnId: null, visited: [], items: {}, missions: {}, core: null, pulse: null, broadcasts: {},
-      };
+      squad = newSquad(name);
       s.squads[squad.id] = squad;
     } else {
       const { code } = input.squad;
@@ -208,12 +217,8 @@ export class Engine {
       must(taken.length < SQUAD_SIZE, 'squad_full', 'That squad already has four members');
       must(!taken.some((m) => m.role === input.role), 'role_taken', `${squad.name} already has a ${ROLE_INFO[input.role].name}`);
     }
-    const player: Player = {
-      id: newId(), squadId: squad.id, name: input.name, role: input.role, ready: false, online: false, offlineSince: this.clock,
-      hp: s.config.maxHp, shield: 0, ammo: s.config.ammo, nextShotAt: 0, reloadUntil: 0, skillAt: 0, reviveAt: 0, pulseAt: 0,
-      recoverAt: null, recovery: null, protectedUntil: 0, presence: null, lastStationId: null, nextStationAt: 0, deployed: false,
-      badgeTag: null, badScans: 0, scanLockedUntil: 0, stats: emptyStats(),
-    };
+    const player = newPlayer(squad.id, input.name, input.role, s.config);
+    player.offlineSince = this.clock;
     s.players[player.id] = player;
     this.emit({ squadId: squad.id }, 'join', `${player.name} joined as ${ROLE_INFO[player.role].name}`);
     return player;

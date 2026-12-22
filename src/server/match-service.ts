@@ -1,0 +1,360 @@
+import type { Campus } from '../shared/campus.ts';
+import { GameConfigSchema, defaultConfig } from '../shared/config.ts';
+import type { BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PlayerCommand, PlayerView } from '../shared/protocol.ts';
+import type { Repo } from './db/repo.ts';
+import { createMatch, Engine, newPlayer, newSquad } from './engine/engine.ts';
+import { newSecret } from './engine/ids.ts';
+import { must } from './engine/state.ts';
+import type { GameEvent, MatchContent } from './engine/state.ts';
+import { campusView, hostView, playerView } from './engine/view.ts';
+
+export interface PlayerLink {
+  view(patch: Partial<PlayerView>): void;
+  campus(campus: CampusView): void;
+  board(rows: BoardRow[]): void;
+  notice(notice: Notice): void;
+  close(reason: 'replaced' | 'removed' | 'new_match'): void;
+}
+export interface HostLink {
+  view(view: HostView): void;
+  notice(notice: Notice): void;
+}
+
+const PUSH_DELAY_MS = 200;
+const SAVE_DELAY_MS = 2_000;
+const TICK_MS = 1_000;
+const BOARD_EVERY_MS = 2_000;
+/** After a longer outage than this, people have probably wandered off. The host decides when to go on. */
+const AUTO_RESUME_MS = 5 * 60_000;
+
+interface Connection { link: PlayerLink; sent: Map<string, string> }
+
+/** Connects one running match to its players, its host and the database. */
+export class MatchService {
+  engine!: Engine;
+  readonly repo: Repo;
+  private readonly now: () => number;
+  private players = new Map<string, Connection>();
+  private hosts = new Set<HostLink>();
+  private pending: GameEvent[] = [];
+  private dirty = false;
+  private saving: Promise<void> = Promise.resolve();
+  private saveTimer: NodeJS.Timeout | null = null;
+  private pushTimer: NodeJS.Timeout | null = null;
+  private tickTimer: NodeJS.Timeout | null = null;
+  private lastBoard = '';
+  private lastBoardAt = 0;
+  private boardTimer: NodeJS.Timeout | null = null;
+  private noticeId = 0;
+  private results: MatchResults | null = null;
+  readonly metrics = { commands: 0, rejected: 0, pushes: 0, pushMsMax: 0, pushMsTotal: 0, saves: 0, saveErrors: 0, saveMsMax: 0 };
+
+  constructor(repo: Repo, now: () => number = Date.now) {
+    this.repo = repo;
+    this.now = now;
+  }
+
+  async start(): Promise<void> {
+    const stored = await this.repo.latestMatch();
+    if (stored) {
+      this.engine = new Engine(stored.state, stored.content ?? (await this.freshContent()));
+      this.resumeAfterRestart(stored.savedAt.getTime());
+    } else {
+      this.engine = new Engine(createMatch(defaultConfig()), await this.freshContent());
+      await this.repo.createMatch(this.engine.state);
+    }
+    this.tickTimer = setInterval(() => this.tick(), TICK_MS);
+  }
+
+  private resumeAfterRestart(savedAt: number): void {
+    const s = this.engine.state;
+    for (const p of Object.values(s.players)) p.online = false;
+    if (!s.timeline || s.status === 'ended') return;
+    const wall = this.now();
+    if (s.pausedWall === null) {
+      const down = Math.max(0, wall - savedAt);
+      if (down > AUTO_RESUME_MS) {
+        s.pausedWall = savedAt;
+        this.engine.clock = this.engine.clockAt(wall);
+        this.engine.emit({ host: true }, 'restart', 'The server was down for a while, so the match is paused. Resume when everyone is ready', 'warn');
+      } else {
+        s.pausedTotal += down;
+        this.engine.clock = this.engine.clockAt(wall);
+        this.engine.emit({ all: true }, 'restart', 'Connection restored. No time was lost', 'info');
+      }
+    } else this.engine.clock = this.engine.clockAt(wall);
+    for (const p of Object.values(s.players)) p.offlineSince = this.engine.clock;
+    this.changed();
+  }
+
+  async stop(): Promise<void> {
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    for (const t of [this.pushTimer, this.saveTimer, this.boardTimer]) if (t) clearTimeout(t);
+    this.saveTimer = null;
+    this.dirty = true;
+    await this.save();
+  }
+
+  private async freshContent(): Promise<MatchContent> {
+    const [{ campus }, stationCodes, badgeTags] = await Promise.all([this.repo.loadCampus(), this.repo.stationCodes(), this.repo.badgeTags()]);
+    return { campus, stationCodes, badgeTags };
+  }
+
+  /** Lobby matches follow edits to the campus. Once started, a match keeps the campus it started with. */
+  async refreshContent(): Promise<void> {
+    if (this.engine.state.status !== 'lobby') return;
+    const content = await this.freshContent();
+    if (this.engine.state.status !== 'lobby') return;
+    this.engine.setContent(content);
+    this.sendCampus();
+    this.changed();
+  }
+
+  private sendCampus(): void {
+    const view = campusView(this.engine);
+    for (const c of this.players.values()) c.link.campus(view);
+  }
+
+  get campus(): Campus { return this.engine.content.campus; }
+
+  /* ---------- Commands ---------- */
+
+  async join(input: JoinInput): Promise<{ token: string; playerId: string }> {
+    this.engine.tick(this.now());
+    must(input.matchCode === this.engine.state.code, 'no_match', 'No open match uses that code');
+    const player = this.engine.join(input);
+    const token = newSecret();
+    this.changed();
+    try {
+      await this.save();
+      await this.repo.addPlayerSession(token, this.engine.state.id, player.id, false);
+    } catch (error) {
+      // Without a saved session this seat could never be used, so give it back.
+      this.engine.removePlayer(player);
+      this.changed();
+      throw error;
+    }
+    return { token, playerId: player.id };
+  }
+
+  /** Gives a player a new phone: a fresh session that signs the old one out. */
+  async relink(playerId: string): Promise<string> {
+    const p = this.engine.player(playerId);
+    const token = newSecret();
+    await this.repo.addPlayerSession(token, this.engine.state.id, p.id, true);
+    this.players.get(playerId)?.link.close('replaced');
+    await this.repo.audit('relink', { player: p.name });
+    return token;
+  }
+
+  async authenticate(token: string): Promise<string | null> {
+    const session = await this.repo.playerSession(token);
+    return session && session.matchId === this.engine.state.id && this.engine.state.players[session.playerId] ? session.playerId : null;
+  }
+
+  command(playerId: string, command: PlayerCommand): unknown {
+    this.metrics.commands += 1;
+    try {
+      const out = this.engine.command(playerId, command, this.now());
+      if (command.type === 'leave') this.dropConnection(playerId, 'removed');
+      return out;
+    } catch (error) {
+      this.metrics.rejected += 1;
+      throw error;
+    } finally {
+      this.changed();
+    }
+  }
+
+  async host(command: HostCommand): Promise<unknown> {
+    if (command.type === 'start') await this.refreshContent();
+    const wasLobby = this.engine.state.status === 'lobby';
+    const out = this.engine.host(command, this.now());
+    if (command.type === 'kick') this.dropConnection(command.playerId, 'removed');
+    this.changed();
+    if (wasLobby && this.engine.state.status !== 'lobby') await this.repo.saveContent(this.engine.state.id, this.engine.content);
+    await this.save();
+    await this.repo.audit(`match.${command.type}`, command.type === 'config' ? { config: this.engine.state.config } : command);
+    return out;
+  }
+
+  /** Opens the next lobby. Keeping squads carries people, roles, codes and badges over, with fresh health and scores. */
+  async newMatch(keepSquads: boolean, config: unknown): Promise<{ code: string }> {
+    const old = this.engine.state;
+    must(old.status === 'ended' || old.status === 'lobby', 'running', 'End the current match first');
+    const rules = config === undefined ? old.config : GameConfigSchema.parse(config);
+    old.status = 'ended';
+    this.dirty = true;
+    await this.save();
+    const next = new Engine(createMatch(rules), await this.freshContent());
+    if (keepSquads) {
+      for (const squad of Object.values(old.squads)) {
+        next.state.squads[squad.id] = { ...newSquad(squad.name), id: squad.id, code: squad.code };
+      }
+      for (const p of Object.values(old.players)) {
+        next.state.players[p.id] = {
+          ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, online: p.online, offlineSince: p.online ? null : 0,
+        };
+      }
+      next.state.code = old.code;
+    }
+    this.results = null;
+    await this.repo.createMatch(next.state);
+    if (keepSquads) await this.repo.movePlayerSessions(old.id, next.state.id);
+    this.engine = next;
+    this.pending = [];
+    if (keepSquads) this.sendCampus();
+    else for (const id of this.players.keys()) this.dropConnection(id, 'new_match');
+    await this.repo.audit('match.new', { keepSquads });
+    this.changed();
+    return { code: next.state.code };
+  }
+
+  /* ---------- Connections ---------- */
+
+  connect(playerId: string, link: PlayerLink): void {
+    // One phone per player: a second one takes over from the first.
+    this.players.get(playerId)?.link.close('replaced');
+    const connection: Connection = { link, sent: new Map() };
+    this.players.set(playerId, connection);
+    this.engine.tick(this.now());
+    this.engine.setOnline(playerId, true);
+    link.campus(campusView(this.engine));
+    link.board(this.engine.board());
+    this.sendView(playerId, connection);
+    this.changed();
+  }
+  disconnect(playerId: string, link: PlayerLink): void {
+    if (this.players.get(playerId)?.link !== link) return;
+    this.players.delete(playerId);
+    this.engine.tick(this.now());
+    this.engine.setOnline(playerId, false);
+    this.changed();
+  }
+  private dropConnection(playerId: string, reason: 'removed' | 'new_match'): void {
+    const c = this.players.get(playerId);
+    this.players.delete(playerId);
+    c?.link.close(reason);
+  }
+  connectHost(link: HostLink): () => void {
+    this.hosts.add(link);
+    this.engine.tick(this.now());
+    link.view(hostView(this.engine));
+    return () => this.hosts.delete(link);
+  }
+  get connected(): number { return this.players.size; }
+
+  /* ---------- Updates ---------- */
+
+  tick(): void {
+    this.engine.tick(this.now());
+    if (this.engine.playing || this.engine.state.status === 'deploy') this.changed(false);
+    else this.flushEvents();
+  }
+
+  private changed(save = true): void {
+    this.flushEvents();
+    if (save || this.pending.length) this.scheduleSave();
+    this.pushTimer ??= setTimeout(() => { this.pushTimer = null; this.push(); }, PUSH_DELAY_MS);
+  }
+
+  private flushEvents(): void {
+    const events = this.engine.drain();
+    if (events.length === 0) return;
+    this.pending.push(...events);
+    for (const e of events) {
+      const notice: Notice = { id: ++this.noticeId, at: e.at, text: e.text, tone: e.tone, kind: e.type };
+      for (const h of this.hosts) h.notice(notice);
+      if ('host' in e.to) continue;
+      for (const [id, c] of this.players) {
+        const p = this.engine.state.players[id];
+        if ('all' in e.to || ('playerId' in e.to ? e.to.playerId === id : p?.squadId === e.to.squadId)) c.link.notice(notice);
+      }
+    }
+  }
+
+  private push(): void {
+    const began = performance.now();
+    for (const [id, c] of this.players) this.sendView(id, c);
+    if (this.hosts.size) {
+      const view = hostView(this.engine);
+      for (const h of this.hosts) h.view(view);
+    }
+    this.pushBoard();
+    const took = performance.now() - began;
+    this.metrics.pushes += 1;
+    this.metrics.pushMsTotal += took;
+    this.metrics.pushMsMax = Math.max(this.metrics.pushMsMax, took);
+  }
+
+  /** Sends only the sections that changed, which keeps mobile data use low. The clock alone is not a change. */
+  private sendView(playerId: string, c: Connection): void {
+    const view = playerView(this.engine, playerId);
+    if (!view) return;
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(view)) {
+      const text = key === 'clock' ? `${view.clock.paused}|${view.clock.emergency}|${view.clock.pauseMessage}` : JSON.stringify(value);
+      if (c.sent.get(key) === text) continue;
+      c.sent.set(key, text);
+      patch[key] = value;
+    }
+    if (Object.keys(patch).length === 0) return;
+    // Every update carries the time, which keeps countdowns true.
+    patch.clock = view.clock;
+    c.link.view(patch as Partial<PlayerView>);
+  }
+
+  private pushBoard(): void {
+    const wait = this.lastBoardAt + BOARD_EVERY_MS - this.now();
+    if (wait > 0) {
+      this.boardTimer ??= setTimeout(() => { this.boardTimer = null; this.pushBoard(); }, wait);
+      return;
+    }
+    const rows = this.engine.board();
+    const text = JSON.stringify(rows);
+    if (text === this.lastBoard) return;
+    this.lastBoard = text;
+    this.lastBoardAt = this.now();
+    for (const c of this.players.values()) c.link.board(rows);
+  }
+
+  /* ---------- Saving ---------- */
+
+  private scheduleSave(): void {
+    this.dirty = true;
+    this.saveTimer ??= setTimeout(() => {
+      this.saveTimer = null;
+      this.save().catch((error: unknown) => {
+        console.error('Could not save the match, will retry:', error instanceof Error ? error.message : error);
+        this.scheduleSave();
+      });
+    }, SAVE_DELAY_MS);
+  }
+
+  /** Saves run one after another, so an older snapshot can never land on top of a newer one. */
+  save(): Promise<void> {
+    const run = async () => {
+      if (!this.dirty) return;
+      this.dirty = false;
+      this.flushEvents();
+      const events = this.pending;
+      this.pending = [];
+      const { state } = this.engine;
+      if (state.status === 'ended' && state.timeline) this.results ??= this.engine.results(new Date(this.now()));
+      const began = performance.now();
+      try {
+        await this.repo.saveMatch(state.id, state.status, JSON.stringify(state), events, this.results);
+        this.metrics.saves += 1;
+        this.metrics.saveMsMax = Math.max(this.metrics.saveMsMax, performance.now() - began);
+      } catch (error) {
+        this.metrics.saveErrors += 1;
+        this.pending = [...events, ...this.pending];
+        this.dirty = true;
+        throw error;
+      }
+    };
+    const next = this.saving.then(run, run);
+    this.saving = next.catch(() => undefined);
+    return next;
+  }
+}

@@ -6,10 +6,12 @@ Checked on 22 December 2026, on one Linux machine.
 
 | Check | Result |
 | --- | --- |
-| Rules, puzzles, scoring, views, permissions, server and database | 95 tests pass. The 19 server tests also pass on PostgreSQL 16. |
+| Rules, puzzles, scoring, views, permissions, server and database | 106 tests pass. The server tests also pass on PostgreSQL 16. |
+| Two servers sharing one match: squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
 | Browser: one host and eight phones play a whole match | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
 | Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
 | 100 simulated players for 60 seconds, PostgreSQL | 2,789 actions, 99% answered within 10 ms, no drops or failed saves |
+| The same 100 players over two servers, each phone reconnecting every 15 seconds | 2,128 actions, 99% answered within 53 ms, 300 reconnections, none dropped |
 | Server killed and restarted | A finished match was intact. A separate test resumes a running match after a normal stop. |
 
 The simulated players ran on the same machine as the server. This says the server is fast enough. It says nothing about Wi-Fi.
@@ -44,6 +46,7 @@ Use at least two Android phones and two iPhones, one of them old, over the real 
 npm run check
 npm run test:e2e
 TEST_DATABASE_URL=postgres://… npx vitest run tests/integration
+TEST_SHARED=1 npx vitest run tests/integration/server.test.ts   # as on Vercel
 HOST_PASSWORD=… npm run simulate -- --url https://… --squads 25 --seconds 60
 ```
 

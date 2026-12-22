@@ -9,9 +9,18 @@
 
 ## Choices
 
-**One Node process owns the match.** A match has at most 100 players, so one process holds it in memory and applies commands one at a time.
-That removes races: two squads claiming the last supply drop are simply handled in order. The cost is that a second server cannot share the load,
-so run exactly one instance.
+**One Node process owns the match, where that is possible.** A match has at most 100 players, so one process holds it in memory and applies commands
+one at a time. That removes races: two squads claiming the last supply drop are simply handled in order. `MatchService` does this on a laptop or on
+any always-on server.
+
+**Several short-lived servers share it, where it is not.** On Vercel there may be several servers, and any of them can stop at any moment.
+`SharedMatchService` keeps the match in one database row. To change anything, a server locks the row, reads it again if another server was ahead,
+applies all its waiting commands and saves, in one transaction. Phones get an answer only once it is saved, so nothing confirmed is ever lost.
+Servers with phones on them look for changes every 0.4 seconds, and whichever gets there first moves the clock on. If a server vanishes, the others
+notice within 20 seconds and mark its phones offline unless they have already reconnected. The rules are the same engine in both cases.
+
+The price is a few milliseconds per command, and that nothing works while the database is down, not even the emergency stop. A single server can
+still stop play without its database.
 
 **The engine is pure.** `src/server/engine` takes commands and a time, and changes plain state. It has no timers, sockets or database, so tests
 play a 90-minute match in milliseconds and the rules can be read in one place.

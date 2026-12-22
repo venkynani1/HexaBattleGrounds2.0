@@ -5,16 +5,17 @@ import { brotliCompress, constants, gzip } from 'node:zlib';
 import { build } from 'esbuild';
 
 await rm('dist/server', { recursive: true, force: true });
+const options = { bundle: true, platform: 'node', target: 'node22', format: 'esm', sourcemap: true };
+// Installed packages stay in node_modules. Only our own code is bundled.
+await build({ ...options, entryPoints: ['src/server/index.ts'], outfile: 'dist/server/index.js', packages: 'external' });
+// Vercel's loader cannot mix the two module systems that our packages use, so there everything goes into one file.
 await build({
-  entryPoints: ['src/server/index.ts', 'src/server/vercel.ts'],
-  outdir: 'dist/server',
-  bundle: true,
-  platform: 'node',
-  target: 'node22',
-  format: 'esm',
-  // Installed packages stay in node_modules. Only our own code is bundled.
-  packages: 'external',
-  sourcemap: true,
+  ...options,
+  entryPoints: ['src/server/vercel.ts'],
+  outfile: 'dist/server/vercel.js',
+  // The built-in database is not used on Vercel. The others are optional extras that are not installed.
+  external: ['@electric-sql/pglite', 'pg-native', 'bufferutil', 'utf-8-validate'],
+  banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
 });
 await cp('src/server/db/migrations', 'dist/server/db/migrations', { recursive: true });
 

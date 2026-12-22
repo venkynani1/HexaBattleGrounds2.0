@@ -27,7 +27,7 @@ Phone cameras only work over HTTPS, so phones need one more step: see [Deploymen
 | Camera shooter | Aim at a player's QR badge, live on a phone or printed. Health, ammo, reload, healing, recovery |
 | Match | Deployment, shrinking zones, supply drops, special events, Core finale, results |
 | Game Master | Live control, emergency stop, campus and mission editors, floor plan upload, posters, rules, history, CSV |
-| Server | One authority for every rule, saved to PostgreSQL or a built-in database, resumes after a restart |
+| Server | One authority for every rule, saved to PostgreSQL or a built-in database, resumes after a restart. Runs on a laptop, a server, or Vercel |
 
 The shooter is AR-style: it draws over the camera picture and locks on to a QR badge. It does not recognise people or track them in 3D.
 

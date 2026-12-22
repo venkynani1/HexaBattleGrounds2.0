@@ -21,7 +21,7 @@ The simulated players ran on the same machine as the server. This says the serve
 - Real Android phones and iPhones, their cameras, and Safari.
 - Badge and poster scanning distance, in real light and while people move.
 - Campus Wi-Fi or mobile data, and movement between access points.
-- Public hosting of any kind, and the Docker image.
+- A full match on the live server, and the Docker image.
 - Battery use over a full match, and the game on a real campus.
 
 ## Rehearsal before an event

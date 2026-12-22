@@ -154,17 +154,18 @@ export class Repo {
     await q.query('UPDATE shadows.matches SET content = $2 WHERE id = $1', [matchId, JSON.stringify(content)]);
   }
   /** State and the events that explain it are stored together, or not at all. */
-  async saveMatch(matchId: string, status: string, state: string, events: GameEvent[], results: MatchResults | null): Promise<void> {
+  async saveMatch(matchId: string, status: string, state: string, events: GameEvent[], results: MatchResults | null, savedAt: number): Promise<void> {
     await this.db.transaction(async (q) => {
-      await this.writeMatch(q, matchId, status, state, results);
+      await this.writeMatch(q, matchId, status, state, results, savedAt);
       await this.addEvents(q, events.map((e) => ({ ...e, matchId })));
     });
   }
-  async writeMatch(q: Queryable, matchId: string, status: string, state: string, results: MatchResults | null): Promise<void> {
+  /** `savedAt` is on the server's clock, which also measures the gap after a restart. The database's clock may differ. */
+  async writeMatch(q: Queryable, matchId: string, status: string, state: string, results: MatchResults | null, savedAt: number): Promise<void> {
     await q.query(
-      `UPDATE shadows.matches SET status = $2, state = $3, saved_at = now(), results = COALESCE($4, results),
+      `UPDATE shadows.matches SET status = $2, state = $3, saved_at = $5, results = COALESCE($4, results),
          ended_at = CASE WHEN $2 = 'ended' THEN COALESCE(ended_at, now()) END WHERE id = $1`,
-      [matchId, status, state, results && JSON.stringify(results)],
+      [matchId, status, state, results && JSON.stringify(results), new Date(savedAt)],
     );
   }
   async addEvents(q: Queryable, events: (GameEvent & { matchId: string })[]): Promise<void> {

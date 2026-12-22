@@ -376,7 +376,7 @@ export class MatchService {
       if (state.status === 'ended' && state.timeline) this.results ??= this.engine.results(new Date(this.now()));
       const began = performance.now();
       try {
-        await this.repo.saveMatch(state.id, state.status, JSON.stringify(state), events, this.results);
+        await this.repo.saveMatch(state.id, state.status, JSON.stringify(state), events, this.results, this.now());
         this.metrics.saves += 1;
         this.metrics.saveMsMax = Math.max(this.metrics.saveMsMax, performance.now() - began);
       } catch (error) {

@@ -199,7 +199,7 @@ describe('a match over real sockets', () => {
     host = await new HostClient(server.url).login();
     const back = await phone(tokens['Bravo-medic']!);
     expect(back.view.me.hp).toBe(medic.view.me.hp);
-    expect(back.view.clock.now - before).toBeLessThan(5_000);
+    expect(Math.abs(back.view.clock.now - before)).toBeLessThan(1_000);
     expect(back.view.match.status).toBe('live');
   });
 

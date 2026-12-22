@@ -208,7 +208,7 @@ export class SharedMatchService extends MatchService {
     for (const run of extra) await run(q);
     if (state.id === before.id && state.status !== before.status) {
       if (before.status === 'lobby') await this.repo.saveContent(state.id, content, q);
-      await this.repo.writeMatch(q, state.id, state.status, JSON.stringify(state), state.status === 'ended' && state.timeline ? this.engine.results(new Date(wall)) : null);
+      await this.repo.writeMatch(q, state.id, state.status, JSON.stringify(state), state.status === 'ended' && state.timeline ? this.engine.results(new Date(wall)) : null, wall);
     }
     await this.repo.addEvents(q, events);
     const contentChanged = content !== before.content;
@@ -371,7 +371,7 @@ export class SharedMatchService extends MatchService {
       old.status = 'ended';
       const next = nextMatch(old, rules ?? old.config, keepSquads, content);
       extra.push(async (q) => {
-        await this.repo.writeMatch(q, old.id, 'ended', JSON.stringify(old), results);
+        await this.repo.writeMatch(q, old.id, 'ended', JSON.stringify(old), results, wall);
         await this.repo.createMatch(next.state, q);
         if (keepSquads) await this.repo.movePlayerSessions(old.id, next.state.id, q);
       });

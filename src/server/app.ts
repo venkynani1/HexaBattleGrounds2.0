@@ -7,13 +7,14 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { z, ZodError } from 'zod';
+import { z } from 'zod';
 import { CampusSchema } from '../shared/campus.ts';
 import { HostCommandSchema, JoinSchema } from '../shared/protocol.ts';
 import { sampleCampus } from '../shared/sample-campus.ts';
 import { newSecret, STATION_PREFIX, TAG_PREFIX } from './engine/ids.ts';
-import { GameError, must } from './engine/state.ts';
+import { must } from './engine/state.ts';
 import type { Env } from './env.ts';
+import { describeError } from './errors.ts';
 import type { MatchService } from './match-service.ts';
 import { attachSockets } from './sockets.ts';
 
@@ -30,16 +31,6 @@ export function imageType(bytes: Buffer): string | null {
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
   if (bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
   return null;
-}
-
-/** Turns any failure into something safe and readable. Unexpected errors are logged, never shown. */
-export function describeError(error: unknown): { status: number; code: string; message: string } {
-  if (error instanceof GameError) return { status: 409, code: error.code, message: error.message };
-  if (error instanceof ZodError) return { status: 400, code: 'invalid', message: error.issues[0]?.message ?? 'Check what you entered' };
-  const status = (error as { statusCode?: number }).statusCode;
-  if (status && status >= 400 && status < 500) return { status, code: 'request', message: status === 429 ? 'Too many attempts. Wait a minute' : 'The request was not accepted' };
-  console.error('Unexpected error:', error);
-  return { status: 500, code: 'server', message: 'Something went wrong on the server. Try again' };
 }
 
 export async function buildApp(service: MatchService, env: Env, webRoot: string): Promise<FastifyInstance> {
@@ -80,6 +71,8 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
   app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp'], { parseAs: 'buffer', bodyLimit: PLAN_LIMIT }, (_request, body, done) => done(null, body));
 
   const { repo } = service;
+  // With several servers, another one may have changed the match since this one last looked.
+  app.addHook('preHandler', async (request) => { if (request.url.startsWith('/api/')) await service.fresh(); });
   const isHost = async (request: FastifyRequest): Promise<boolean> => {
     const token = request.cookies[HOST_COOKIE];
     return Boolean(token) && repo.hostSession(token!);
@@ -124,7 +117,10 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
 
   app.post('/api/host/login', { config: { rateLimit: { max: 8, timeWindow: '5 minutes' } } }, async (request, reply) => {
     const { password } = z.object({ password: z.string().min(1).max(200) }).parse(request.body);
+    // Counted in the database too, because the limit above only knows about this one server.
+    must(await repo.loginAllowed(request.ip), 'slow_down', 'Too many attempts. Wait a few minutes');
     if (!samePassword(password, env.hostPassword)) {
+      await repo.loginFailed(request.ip);
       await repo.audit('login.failed', {});
       return reply.status(401).send({ code: 'bad_password', message: 'That password is not right' });
     }
@@ -238,6 +234,6 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
     app.get('/join/:code', async (_request, reply) => reply.sendFile('index.html'));
   }
 
-  attachSockets(app, service, env.trustProxy > 0);
+  attachSockets(app, service, { trustProxy: env.trustProxy > 0, rotateMs: env.rotateMs });
   return app;
 }

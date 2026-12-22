@@ -10,9 +10,13 @@ import type { Db } from '../src/server/db/db.ts';
 import { Repo } from '../src/server/db/repo.ts';
 import { readEnv } from '../src/server/env.ts';
 import { MatchService } from '../src/server/match-service.ts';
+import { SharedMatchService } from '../src/server/shared-match-service.ts';
 
 export const PASSWORD = 'correct horse battery';
 const MIGRATIONS = fileURLToPath(new URL('../src/server/db/migrations', import.meta.url));
+
+/** TEST_SHARED=1 runs the tests against the service used where several servers share a match. */
+export const SHARED = process.env.TEST_SHARED === '1';
 
 /** With TEST_DATABASE_URL set, the same tests run against a real PostgreSQL server. It must be a throwaway database. */
 export async function freshDb(): Promise<Db> {
@@ -25,11 +29,11 @@ export async function freshDb(): Promise<Db> {
 
 export interface TestServer { app: FastifyInstance; service: MatchService; repo: Repo; url: string; stop(): Promise<void> }
 
-export async function startServer(db: Db, now?: () => number): Promise<TestServer> {
+export async function startServer(db: Db, now?: () => number, { shared = SHARED, rotateMs }: { shared?: boolean; rotateMs?: number } = {}): Promise<TestServer> {
   const repo = new Repo(db);
-  const service = new MatchService(repo, now);
+  const service = shared ? new SharedMatchService(repo, now) : new MatchService(repo, now);
   await service.start();
-  const app = await buildApp(service, readEnv({ HOST_PASSWORD: PASSWORD }), '');
+  const app = await buildApp(service, { ...readEnv({ HOST_PASSWORD: PASSWORD }), rotateMs }, '');
   const url = await app.listen({ port: 0, host: '127.0.0.1' });
   return { app, service, repo, url, stop: async () => { await app.close(); await service.stop(); } };
 }
@@ -62,12 +66,15 @@ export class Phone {
   view = {} as PlayerView;
   closed = '';
   notices: string[] = [];
-  bytes = 0;
+  rotations = 0;
   readonly socket: Socket;
+  readonly url: string;
   constructor(url: string, token: string) {
+    this.url = url;
     this.socket = io(url, { auth: { token }, transports: ['websocket'], forceNew: true });
     this.socket.on('view', (patch: Partial<PlayerView>) => { Object.assign(this.view, patch); });
     this.socket.on('notice', (n: { text: string }) => this.notices.push(n.text));
+    this.socket.on('rotate', () => { this.rotations += 1; this.socket.disconnect().connect(); });
     this.socket.on('closed', (reason: string) => { this.closed = reason; });
   }
   async ready(): Promise<this> {

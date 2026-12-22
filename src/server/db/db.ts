@@ -66,20 +66,21 @@ async function openEmbedded(dataDir: string | null): Promise<Db> {
 }
 
 export async function migrate(db: Db, directory: string): Promise<string[]> {
-  await db.query('CREATE SCHEMA IF NOT EXISTS shadows');
-  await db.query('CREATE TABLE IF NOT EXISTS shadows.migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
   const files = (await readdir(directory)).filter((f) => f.endsWith('.sql')).sort();
+  const known = await db.query<{ name: string }>('SELECT name FROM shadows.migrations', []).catch(() => []);
+  if (files.every((f) => known.some((k) => k.name === f))) return [];
   const applied: string[] = [];
-  for (const name of files) {
-    const sql = await readFile(join(directory, name), 'utf8');
-    await db.transaction(async (q) => {
-      // Two servers starting together must not both run the same file.
-      await q.query('LOCK TABLE shadows.migrations IN EXCLUSIVE MODE');
-      if ((await q.query('SELECT 1 FROM shadows.migrations WHERE name = $1', [name])).length) return;
-      await q.query(sql);
+  await db.transaction(async (q) => {
+    // Two servers starting together must not both change the tables.
+    await q.query('SELECT pg_advisory_xact_lock(7203114)', []);
+    await q.query('CREATE SCHEMA IF NOT EXISTS shadows');
+    await q.query('CREATE TABLE IF NOT EXISTS shadows.migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    const done = new Set((await q.query<{ name: string }>('SELECT name FROM shadows.migrations', [])).map((r) => r.name));
+    for (const name of files.filter((f) => !done.has(f))) {
+      await q.query(await readFile(join(directory, name), 'utf8'));
       await q.query('INSERT INTO shadows.migrations (name) VALUES ($1)', [name]);
       applied.push(name);
-    });
-  }
+    }
+  });
   return applied;
 }

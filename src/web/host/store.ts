@@ -5,6 +5,7 @@ import type { FeedEntry, HostCommand, HostView, Notice } from '../../shared/prot
 import { api, ApiError } from '../lib/api.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
+import { stayConnected } from '../lib/connection.ts';
 
 interface HostStore {
   session: 'checking' | 'out' | 'in';
@@ -20,6 +21,7 @@ interface HostStore {
 }
 
 let socket: Socket | undefined;
+let hangUp: (() => void) | undefined;
 let messageId = 0;
 
 export const useHost = create<HostStore>((set, get) => ({
@@ -41,7 +43,7 @@ export const useHost = create<HostStore>((set, get) => ({
   },
   async logout() {
     await api('POST', '/api/host/logout').catch(() => undefined);
-    socket?.disconnect();
+    hangUp?.();
     set({ session: 'out', view: null, feed: [] });
   },
   say(text, bad = false) {
@@ -52,13 +54,16 @@ export const useHost = create<HostStore>((set, get) => ({
 }));
 
 function connect(): void {
-  socket?.disconnect();
-  const s = io('/host', { transports: ['websocket', 'polling'], withCredentials: true });
+  hangUp?.();
+  const s = io('/host', { transports: ['websocket'], withCredentials: true });
   socket = s;
   const { setState: set } = useHost;
-  s.on('connect', () => set({ online: true }));
-  s.on('disconnect', () => set({ online: false }));
-  s.on('connect_error', (e) => { if (e.message === 'signed_out') set({ session: 'out' }); });
+  hangUp = stayConnected(s, (online) => set({ online }), () => !['deploy', 'live', 'finale'].includes(useHost.getState().view?.match.status ?? ''));
+  s.on('connect_error', (e) => {
+    if (e.message === 'signed_out') set({ session: 'out' });
+    // A refusal from the server is not retried automatically, unlike a lost connection.
+    else if (!s.active) setTimeout(() => { if (socket === s) s.connect(); }, 2_000);
+  });
   s.on('view', (view: HostView) => { setClock(view.clock.now, view.clock.paused); set({ view }); });
   s.on('notice', (n: Notice) => {
     if (n.kind === 'hazard') { feedback('alert'); useHost.getState().say(n.text, true); }

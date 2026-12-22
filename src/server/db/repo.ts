@@ -22,7 +22,7 @@ async function insert(q: Queryable, table: string, columns: string[], rows: unkn
 export class Repo {
   readonly db: Db;
   /** Host sessions already checked, so that an emergency stop still works while the database is unreachable. */
-  private hostSessions = new Map<string, number>();
+  private hostSessions = new Map<string, { expires: number; checked: number }>();
   constructor(db: Db) { this.db = db; }
 
   /* ---------- Campus ---------- */
@@ -132,8 +132,8 @@ export class Repo {
 
   /* ---------- Matches ---------- */
 
-  async createMatch(state: MatchState): Promise<void> {
-    await this.db.query('INSERT INTO shadows.matches (id, code, status, state) VALUES ($1, $2, $3, $4)', [state.id, state.code, state.status, JSON.stringify(state)]);
+  async createMatch(state: MatchState, q: Queryable = this.db): Promise<void> {
+    await q.query('INSERT INTO shadows.matches (id, code, status, state) VALUES ($1, $2, $3, $4)', [state.id, state.code, state.status, JSON.stringify(state)]);
   }
   async openMatch(): Promise<{ state: MatchState; content: MatchContent | null; savedAt: Date } | null> {
     const [row] = await this.db.query<{ state: MatchState; content: MatchContent | null; saved_at: string | Date }>(
@@ -150,20 +150,26 @@ export class Repo {
     );
     return row ? { state: row.state, content: row.content, savedAt: new Date(row.saved_at) } : null;
   }
-  async saveContent(matchId: string, content: MatchContent): Promise<void> {
-    await this.db.query('UPDATE shadows.matches SET content = $2 WHERE id = $1', [matchId, JSON.stringify(content)]);
+  async saveContent(matchId: string, content: MatchContent, q: Queryable = this.db): Promise<void> {
+    await q.query('UPDATE shadows.matches SET content = $2 WHERE id = $1', [matchId, JSON.stringify(content)]);
   }
   /** State and the events that explain it are stored together, or not at all. */
   async saveMatch(matchId: string, status: string, state: string, events: GameEvent[], results: MatchResults | null): Promise<void> {
     await this.db.transaction(async (q) => {
-      await q.query(
-        `UPDATE shadows.matches SET status = $2, state = $3, saved_at = now(), results = COALESCE($4, results),
-           ended_at = CASE WHEN $2 = 'ended' THEN COALESCE(ended_at, now()) END WHERE id = $1`,
-        [matchId, status, state, results && JSON.stringify(results)],
-      );
-      await insert(q, 'match_events', ['match_id', 'clock_ms', 'type', 'audience', 'text', 'data'],
-        events.map((e) => [matchId, Math.round(e.at), e.type, JSON.stringify(e.to), e.text, e.data ? JSON.stringify(e.data) : null]));
+      await this.writeMatch(q, matchId, status, state, results);
+      await this.addEvents(q, events.map((e) => ({ ...e, matchId })));
     });
+  }
+  async writeMatch(q: Queryable, matchId: string, status: string, state: string, results: MatchResults | null): Promise<void> {
+    await q.query(
+      `UPDATE shadows.matches SET status = $2, state = $3, saved_at = now(), results = COALESCE($4, results),
+         ended_at = CASE WHEN $2 = 'ended' THEN COALESCE(ended_at, now()) END WHERE id = $1`,
+      [matchId, status, state, results && JSON.stringify(results)],
+    );
+  }
+  async addEvents(q: Queryable, events: (GameEvent & { matchId: string })[]): Promise<void> {
+    await insert(q, 'match_events', ['match_id', 'clock_ms', 'type', 'audience', 'text', 'data'],
+      events.map((e) => [e.matchId, Math.round(e.at), e.type, JSON.stringify(e.to), e.text, e.data ? JSON.stringify(e.data) : null]));
   }
   async feed(matchId: string, limit: number): Promise<FeedEntry[]> {
     const rows = await this.db.query<{ seq: string; clock_ms: string; type: string; text: string }>(
@@ -185,6 +191,7 @@ export class Repo {
     );
     await this.db.query('DELETE FROM shadows.audit_log WHERE at < now() - make_interval(days => $1::int)', [days]);
     await this.db.query('DELETE FROM shadows.host_sessions WHERE expires_at < now()', []);
+    await this.db.query("DELETE FROM shadows.login_failures WHERE at < now() - interval '1 day'", []);
     return gone.length;
   }
 
@@ -200,23 +207,39 @@ export class Repo {
     const [row] = await this.db.query<{ match_id: string; player_id: string }>('SELECT match_id, player_id FROM shadows.player_sessions WHERE token_hash = $1', [hashToken(token)]);
     return row ? { matchId: row.match_id, playerId: row.player_id } : null;
   }
-  async movePlayerSessions(from: string, to: string): Promise<void> {
-    await this.db.query('UPDATE shadows.player_sessions SET match_id = $2 WHERE match_id = $1', [from, to]);
+  async movePlayerSessions(from: string, to: string, q: Queryable = this.db): Promise<void> {
+    await q.query('UPDATE shadows.player_sessions SET match_id = $2 WHERE match_id = $1', [from, to]);
   }
   async addHostSession(token: string, hours: number): Promise<void> {
     await this.db.query('INSERT INTO shadows.host_sessions (token_hash, expires_at) VALUES ($1, now() + make_interval(hours => $2::int))', [hashToken(token), hours]);
   }
   async hostSession(token: string): Promise<boolean> {
     const hash = hashToken(token);
-    if ((this.hostSessions.get(hash) ?? 0) > Date.now()) return true;
-    this.hostSessions.delete(hash);
-    const [row] = await this.db.query<{ expires_at: string | Date }>('SELECT expires_at FROM shadows.host_sessions WHERE token_hash = $1 AND expires_at > now()', [hash]);
-    if (row) this.hostSessions.set(hash, new Date(row.expires_at).getTime());
-    return Boolean(row);
+    const known = this.hostSessions.get(hash);
+    const valid = known !== undefined && known.expires > Date.now();
+    if (valid && Date.now() - known.checked < 60_000) return true;
+    try {
+      const [row] = await this.db.query<{ expires_at: string | Date }>('SELECT expires_at FROM shadows.host_sessions WHERE token_hash = $1 AND expires_at > now()', [hash]);
+      if (row) this.hostSessions.set(hash, { expires: new Date(row.expires_at).getTime(), checked: Date.now() });
+      else this.hostSessions.delete(hash);
+      return Boolean(row);
+    } catch (error) {
+      if (valid) return true;
+      throw error;
+    }
   }
   async deleteHostSession(token: string): Promise<void> {
     this.hostSessions.delete(hashToken(token));
     await this.db.query('DELETE FROM shadows.host_sessions WHERE token_hash = $1', [hashToken(token)]);
+  }
+
+  /** At most eight wrong passwords in five minutes from one address, however many servers there are. */
+  async loginAllowed(address: string): Promise<boolean> {
+    const [row] = await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM shadows.login_failures WHERE address_hash = $1 AND at > now() - interval '5 minutes'", [hashToken(address)]);
+    return row!.n < 8;
+  }
+  async loginFailed(address: string): Promise<void> {
+    await this.db.query('INSERT INTO shadows.login_failures (address_hash) VALUES ($1)', [hashToken(address)]);
   }
 
   async audit(action: string, detail: unknown): Promise<void> {

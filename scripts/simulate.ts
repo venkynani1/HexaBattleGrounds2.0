@@ -15,12 +15,14 @@ import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 
 const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://localhost:3000' }, squads: { type: 'string', default: '25' }, seconds: { type: 'string', default: '60' }, yes: { type: 'boolean', default: false } } });
-const url = values.url;
+/** Several addresses, separated by commas, spread the bots over servers that share one match. */
+const urls = values.url.split(',');
+const url = urls[0]!;
 const squads = Math.min(25, Number(values.squads));
 const seconds = Number(values.seconds);
 const password = process.env.HOST_PASSWORD;
 if (!password) throw new Error('Set HOST_PASSWORD to the server’s host password');
-if (!/\/\/(localhost|127\.0\.0\.1)/.test(url) && !values.yes) throw new Error('That server is not on this computer. Add --yes if you are sure nobody is using it');
+if (!urls.every((u) => /\/\/(localhost|127\.0\.0\.1)/.test(u)) && !values.yes) throw new Error('That server is not on this computer. Add --yes if you are sure nobody is using it');
 
 let cookie = '';
 async function host<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -39,6 +41,8 @@ const refusals: Record<string, number> = {};
 let timeouts = 0;
 let bytesIn = 0;
 let running = true;
+let servers = 0;
+let rotations = 0;
 
 class Bot {
   view = {} as PlayerView;
@@ -48,9 +52,10 @@ class Bot {
   readonly squad: Bot[];
   constructor(role: Role, squad: Bot[]) { this.role = role; this.squad = squad; }
   connect(token: string): Promise<void> {
-    this.socket = io(url, { auth: { token }, transports: ['websocket'], forceNew: true });
+    this.socket = io(urls[(servers += 1) % urls.length]!, { auth: { token }, transports: ['websocket'], forceNew: true });
     this.socket.on('view', (v: Partial<PlayerView>) => Object.assign(this.view, v));
-    this.socket.on('disconnect', () => { if (running) this.drops += 1; });
+    this.socket.on('disconnect', (reason) => { if (running && reason !== 'io client disconnect') this.drops += 1; });
+    this.socket.on('rotate', () => { rotations += 1; this.socket.disconnect().connect(); });
     return new Promise((done, fail) => {
       this.socket.on('connect_error', fail);
       this.socket.on('connect', () => {
@@ -180,7 +185,7 @@ const at = (p: number) => `${latencies[Math.min(latencies.length - 1, Math.floor
 const total = (key: 'hits' | 'knockouts' | 'missions') => result!.players.reduce((n, p) => n + p.stats[key], 0);
 console.log({
   players: bots.length, seconds: Math.round(took), commands: latencies.length, commandsPerSecond: Number((latencies.length / took).toFixed(1)),
-  latency: { median: at(0.5), p95: at(0.95), p99: at(0.99), worst: at(1) }, timeouts, droppedConnections: bots.reduce((n, b) => n + b.drops, 0), refusals,
+  latency: { median: at(0.5), p95: at(0.95), p99: at(0.99), worst: at(1) }, timeouts, droppedConnections: bots.reduce((n, b) => n + b.drops, 0), rotations, refusals,
   play: { hits: total('hits'), knockouts: total('knockouts'), squadsWithCore: result!.board.filter((r) => r.core !== null).length, topScore: result!.board[0]!.score },
   dataPerPhonePerHour: `${((bytesIn / bots.length / took) * 3600 / 1e6).toFixed(1)} MB`,
   server: { database: after.database, cpuPercent: Math.round(((after.cpuSec! - before.cpuSec) / took) * 100), memoryMb: after.memoryMb, eventLoopP99Ms: Number(after.eventLoopP99Ms!.toFixed(1)), pushMsMean: Number(after.pushMsMean!.toFixed(1)), pushMsMax: Number(after.pushMsMax!.toFixed(1)), saveMsMax: Number(after.saveMsMax!.toFixed(1)), saveErrors: after.saveErrors },

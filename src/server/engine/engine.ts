@@ -90,6 +90,19 @@ export class Engine {
     operations.runWorldEvents(this);
   }
 
+  /** Makes up for a gap in which nothing ran, so that nobody loses time to it. After a long one, the host decides. */
+  makeUpFor(savedAt: number, wall: number, autoResumeMs: number): void {
+    const s = this.state;
+    if (s.timeline && s.status !== 'ended' && s.pausedWall === null) {
+      const down = Math.max(0, wall - savedAt);
+      if (down > autoResumeMs) s.pausedWall = savedAt;
+      else s.pausedTotal += down;
+      this.clock = this.clockAt(wall);
+      if (down > autoResumeMs) this.emit({ host: true }, 'restart', 'The server was down for a while, so the match is paused. Resume when everyone is ready', 'warn');
+      else this.emit({ all: true }, 'restart', 'Connection restored. No time was lost', 'info');
+    } else this.clock = this.clockAt(wall);
+  }
+
   drain(): GameEvent[] {
     const out = this.outbox;
     this.outbox = [];
@@ -274,10 +287,7 @@ export class Engine {
         return { note: 'You left the squad' };
       case 'scan': return this.scan(p, squad, c.code, c.position);
       case 'bindBadge': return this.bindBadge(p, c.code);
-      case 'badge': {
-        must(this.state.config.badgeMode !== 'printed', 'printed_only', 'This match uses printed badges');
-        return signLiveBadge(this.state.secret, p.id, this.clock, this.state.config.badgeRotationSec * 1000);
-      }
+      case 'badge': return this.liveBadge(p);
       case 'mission.start': return missions.start(this, p, squad, c.missionId);
       case 'mission.submit': return missions.submit(this, p, squad, c.missionId, c.answer);
       case 'fire': return combat.fire(this, p, squad, c.badge);
@@ -302,6 +312,12 @@ export class Engine {
         return { note: 'The Game Master has been told' };
       }
     }
+  }
+
+  /** Changes nothing, so it can be answered without saving. */
+  liveBadge(p: Player): { token: string; expiresInMs: number } {
+    must(this.state.config.badgeMode !== 'printed', 'printed_only', 'This match uses printed badges');
+    return signLiveBadge(this.state.secret, p.id, this.clock, this.state.config.badgeRotationSec * 1000);
   }
 
   private scan(p: Player, squad: Squad, text: string, position?: { lat: number; lng: number; accuracyM: number }): unknown {

@@ -5,7 +5,7 @@ import { ROLES } from '../../src/shared/constants.ts';
 import type { FireResult } from '../../src/shared/protocol.ts';
 import { sampleCampus } from '../../src/shared/sample-campus.ts';
 import type { Db } from '../../src/server/db/db.ts';
-import { freshDb, HostClient, joinMatch, PASSWORD, Phone, startServer, until } from '../server.ts';
+import { freshDb, HostClient, joinMatch, PASSWORD, Phone, SHARED, startServer, until } from '../server.ts';
 import type { TestServer } from '../server.ts';
 
 let db: Db;
@@ -172,7 +172,8 @@ describe('a match over real sockets', () => {
     await host.command({ type: 'resume' });
   });
 
-  it('still stops play when the database is unreachable, and saves once it is back', async () => {
+  // Servers that share a match have nowhere else to agree on a stop, so this is a strength of the single server only.
+  it.skipIf(SHARED)('still stops play when the database is unreachable, and saves once it is back', async () => {
     const real = db.transaction;
     const query = db.query;
     const down = () => Promise.reject(new Error('database down'));

@@ -6,8 +6,8 @@ import { build } from 'esbuild';
 
 await rm('dist/server', { recursive: true, force: true });
 await build({
-  entryPoints: ['src/server/index.ts'],
-  outfile: 'dist/server/index.js',
+  entryPoints: ['src/server/index.ts', 'src/server/vercel.ts'],
+  outdir: 'dist/server',
   bundle: true,
   platform: 'node',
   target: 'node22',
@@ -17,6 +17,9 @@ await build({
   sourcemap: true,
 });
 await cp('src/server/db/migrations', 'dist/server/db/migrations', { recursive: true });
+
+// Vercel compresses files itself.
+if (process.env.VERCEL) process.exit(0);
 
 // Compress once here, and not on every request. The QR decoder shrinks from 959 KB to about 350 KB, on each of 100 phones.
 const brotli = promisify(brotliCompress);

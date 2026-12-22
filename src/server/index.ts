@@ -7,6 +7,7 @@ import { migrate, openDb } from './db/db.ts';
 import { Repo } from './db/repo.ts';
 import { readEnv } from './env.ts';
 import { MatchService } from './match-service.ts';
+import { SharedMatchService } from './shared-match-service.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -17,7 +18,7 @@ await migrate(db, join(here, 'db', 'migrations'));
 const repo = new Repo(db);
 await repo.purge(env.retentionDays);
 
-const service = new MatchService(repo);
+const service = env.severalServers ? new SharedMatchService(repo) : new MatchService(repo);
 await service.start();
 // From source the pages are in <root>/dist/web, and from a build they are beside this file's folder.
 const webRoot = [join(here, '..', 'web'), join(here, '..', '..', 'dist', 'web')].find((p) => existsSync(join(p, 'index.html'))) ?? '';

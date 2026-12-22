@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
+import type { Socket } from 'socket.io';
 import { z } from 'zod';
 import { PlayerCommandSchema } from '../shared/protocol.ts';
 import type { Ack } from '../shared/protocol.ts';
-import { describeError, HOST_COOKIE } from './app.ts';
+import { HOST_COOKIE } from './app.ts';
 import { RateLimiter } from './limits.ts';
 import type { MatchService, PlayerLink } from './match-service.ts';
 
 const EnvelopeSchema = z.object({ cid: z.string().min(8).max(64), command: PlayerCommandSchema });
-const REMEMBERED = 32;
 
 /** Browsers always say which site opened a WebSocket. Only our own pages may. */
 const sameSite = (origin: string | undefined, host: string | undefined): boolean => {
@@ -16,7 +16,7 @@ const sameSite = (origin: string | undefined, host: string | undefined): boolean
   try { return new URL(origin).host === host; } catch { return false; }
 };
 
-export function attachSockets(app: FastifyInstance, service: MatchService, trustProxy: boolean): Server {
+export function attachSockets(app: FastifyInstance, service: MatchService, { trustProxy, rotateMs }: { trustProxy: boolean; rotateMs?: number }): Server {
   const io = new Server(app.server, {
     serveClient: false,
     maxHttpBufferSize: 16 * 1024,
@@ -30,8 +30,16 @@ export function attachSockets(app: FastifyInstance, service: MatchService, trust
   app.addHook('preClose', async () => { await io.close(); });
 
   const limiter = new RateLimiter(8, 24);
-  /** Answers already given, per player. A phone that lost its connection can safely ask again. */
-  const answered = new Map<string, Map<string, Ack>>();
+  /**
+   * Some hosts cut every connection after a few minutes. Asking the page to reconnect shortly before that costs it a
+   * moment, where a cut would cost it several seconds. Spread out, so that phones do not all come back at once.
+   */
+  const rotate = (socket: Socket) => {
+    if (!rotateMs) return;
+    const ask = setTimeout(() => socket.emit('rotate'), rotateMs * (0.85 + Math.random() * 0.15));
+    const cut = setTimeout(() => socket.disconnect(true), rotateMs + 5_000);
+    socket.on('disconnect', () => { clearTimeout(ask); clearTimeout(cut); });
+  };
 
   io.use((socket, next) => {
     const token: unknown = socket.handshake.auth.token;
@@ -54,8 +62,10 @@ export function attachSockets(app: FastifyInstance, service: MatchService, trust
       board: (rows) => socket.emit('board', rows),
       notice: (notice) => socket.emit('notice', notice),
       close: (reason) => { socket.emit('closed', reason); socket.disconnect(true); },
+      retry: () => socket.emit('rotate'),
     };
     service.connect(playerId, link);
+    rotate(socket);
     socket.on('disconnect', () => service.disconnect(playerId, link));
     socket.on('command', (message: unknown, reply: unknown) => {
       if (typeof reply !== 'function') return;
@@ -64,20 +74,10 @@ export function attachSockets(app: FastifyInstance, service: MatchService, trust
       const parsed = EnvelopeSchema.safeParse(message);
       if (!parsed.success) return send({ ok: false, code: 'invalid', message: 'That did not look right. Try again' });
       const { cid, command } = parsed.data;
-      let memory = answered.get(playerId);
-      if (!memory) answered.set(playerId, (memory = new Map()));
-      const before = memory.get(cid);
-      if (before) return send(before);
-      let ack: Ack;
-      try {
-        ack = { ok: true, data: service.command(playerId, command) };
-      } catch (error) {
-        const { code, message: text } = describeError(error);
-        ack = { ok: false, code, message: text };
-      }
-      memory.set(cid, ack);
-      if (memory.size > REMEMBERED) memory.delete(memory.keys().next().value!);
-      return send(ack);
+      void service.command(playerId, cid, command).then(send, (error: unknown) => {
+        // Saying nothing makes the phone try again with the same id, which is safe.
+        console.error('Command not saved:', error instanceof Error ? error.message : error);
+      });
     });
   });
 
@@ -86,11 +86,15 @@ export function attachSockets(app: FastifyInstance, service: MatchService, trust
     const cookies = app.parseCookie(socket.handshake.headers.cookie ?? '');
     const token = cookies[HOST_COOKIE];
     if (!token) return next(new Error('signed_out'));
-    return service.repo.hostSession(token).then((ok) => next(ok ? undefined : new Error('signed_out')), () => next(new Error('unavailable')));
+    return service.repo.hostSession(token).then(async (ok) => {
+      if (ok) await service.fresh();
+      next(ok ? undefined : new Error('signed_out'));
+    }).catch(() => next(new Error('unavailable')));
   });
   host.on('connection', (socket) => {
     const leave = service.connectHost({ view: (view) => socket.emit('view', view), notice: (notice) => socket.emit('notice', notice) });
     socket.on('disconnect', leave);
+    rotate(socket);
   });
   return io;
 }

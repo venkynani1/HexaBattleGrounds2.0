@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { Ack, BoardRow, CampusView, Notice, PlayerCommand, PlayerView } from '../../shared/protocol.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
+import { stayConnected } from '../lib/connection.ts';
 
 const TOKEN_KEY = 'os.token';
 const GONE: Record<string, string> = {
@@ -31,6 +32,7 @@ interface Store {
 }
 
 let socket: Socket | undefined;
+let hangUp: (() => void) | undefined;
 let toastId = 0;
 
 /** A link from the Game Master can carry a session to a new phone. It sits after the #, which browsers never send. */
@@ -52,7 +54,7 @@ export const useStore = create<Store>((set) => ({
   },
   signOut(reason) {
     localStorage.removeItem(TOKEN_KEY);
-    socket?.disconnect();
+    hangUp?.();
     socket = undefined;
     set({ token: null, view: null, campus: null, online: false, board: [], toasts: [], log: [], goodbye: GONE[reason] ?? '' });
   },
@@ -68,12 +70,11 @@ const QUIET = new Set(['join', 'scan', 'mission.start', 'knockout', 'pause', 'em
 const LOUD = new Set(['live', 'ring', 'ring.warning', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
 
 function connect(token: string): void {
-  socket?.disconnect();
-  const s = io({ auth: { token }, transports: ['websocket', 'polling'], reconnectionDelay: 500, reconnectionDelayMax: 4_000 });
+  hangUp?.();
+  const s = io({ auth: { token }, transports: ['websocket'], reconnectionDelay: 500, reconnectionDelayMax: 4_000 });
   socket = s;
   const { setState: set, getState: get } = useStore;
-  s.on('connect', () => set({ online: true }));
-  s.on('disconnect', () => set({ online: false }));
+  hangUp = stayConnected(s, (online) => set({ online }), () => !['deploy', 'live', 'finale'].includes(get().view?.match.status ?? ''));
   s.on('connect_error', (error) => {
     if (error.message === 'signed_out') get().signOut('signed_out');
     // A refusal from the server is not retried automatically, unlike a lost connection.

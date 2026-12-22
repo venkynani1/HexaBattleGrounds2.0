@@ -1,0 +1,58 @@
+import { useState } from 'react';
+import type { GameConfig } from '../../shared/config.ts';
+import type { HostView } from '../../shared/protocol.ts';
+import { api } from '../lib/api.ts';
+import { Button } from '../ui/common.tsx';
+import { command } from './store.ts';
+
+type NumberKey = { [K in keyof GameConfig]: GameConfig[K] extends number ? K : never }[keyof GameConfig];
+const GROUPS: { title: string; fields: [NumberKey, string][] }[] = [
+  { title: 'Combat', fields: [['maxHp', 'Full health'], ['ammo', 'Rounds in a magazine'], ['damage', 'Damage per hit'], ['fireCooldownSec', 'Seconds between shots'], ['reloadSec', 'Reload seconds']] },
+  { title: 'Recovery', fields: [['recoverySec', 'Knockout seconds'], ['recoveryHp', 'Health on return'], ['protectionSec', 'Protected seconds on return'], ['healAmount', 'Medic heals up to'], ['healCooldownSec', 'Seconds between heals'], ['reviveCooldownSec', 'Seconds between revives']] },
+  { title: 'Stations', fields: [['presenceSec', 'Seconds a check-in lasts'], ['minTravelSec', 'Minimum seconds between stations'], ['badgeRotationSec', 'Seconds a live badge lasts']] },
+  { title: 'Finale and events', fields: [['ringWarningSec', 'Seconds of warning before a closure'], ['finalePercent', 'Finale starts at % of play'], ['finaleMinPresent', 'People needed at the Core'], ['syncWindowSec', 'Seconds to synchronise'], ['eventEverySec', 'Seconds between surprise events'], ['eventLengthSec', 'Seconds an event lasts'], ['supplyClaims', 'Squads per supply drop']] },
+];
+const POINTS: [keyof GameConfig['points'], string][] = [
+  ['deployment', 'Each player deployed on time'], ['checkIn', 'Squad’s first visit to a station'], ['knockout', 'Knockout'], ['supply', 'Supply drop'],
+  ['broadcast', 'Open broadcast'], ['coreFirst', 'First to capture the Core'], ['coreStep', 'Less for each later squad'], ['coreMinimum', 'Least for capturing the Core'],
+];
+
+export function Rules({ view }: { view: HostView }) {
+  const [config, setConfig] = useState<GameConfig>(view.match.config);
+  const [rings, setRings] = useState(view.match.config.ringPercents.join(', '));
+  const locked = view.match.status !== 'lobby';
+  const set = (patch: Partial<GameConfig>) => setConfig({ ...config, ...patch });
+  const preset = async (name: 'full' | 'practice') => {
+    const next = (await api<Record<'full' | 'practice', GameConfig>>('GET', '/api/host/presets'))[name];
+    setConfig(next);
+    setRings(next.ringPercents.join(', '));
+  };
+  const save = () => command({ type: 'config', config: { ...config, ringPercents: rings.split(',').map((r) => r.trim()).filter(Boolean).map(Number) } });
+  return (
+    <form className="stack loose rules" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <header className="row wrap apart"><h1>Rules</h1><div className="row wrap"><Button disabled={locked} onClick={() => preset('full')}>Full match defaults</Button><Button disabled={locked} onClick={() => preset('practice')}>Practice defaults</Button><Button type="submit" kind="main" disabled={locked}>Save rules</Button></div></header>
+      {locked && <p className="warn">Rules are locked while a match is running or finished. Open a new match to change them.</p>}
+      <fieldset disabled={locked}><legend>Match</legend>
+        <label className="check"><input type="checkbox" checked={config.practice} onChange={(e) => set({ practice: e.target.checked, ...(e.target.checked ? {} : { allowIncompleteSquads: false, durationMin: [60, 75, 90].includes(config.durationMin) ? config.durationMin : 75, deploymentSec: Math.max(300, config.deploymentSec) }) })} />Practice match: short times and incomplete squads allowed</label>
+        <div className="rule-grid">
+          <div className="field"><label htmlFor="duration">Minutes of play</label>
+            {config.practice ? <input id="duration" type="number" min="3" max="90" value={config.durationMin} onChange={(e) => set({ durationMin: Number(e.target.value) })} />
+              : <select id="duration" value={config.durationMin} onChange={(e) => set({ durationMin: Number(e.target.value) })}>{[60, 75, 90].map((n) => <option key={n} value={n}>{n}</option>)}</select>}</div>
+          <div className="field"><label htmlFor="deploy">Deployment seconds</label><input id="deploy" type="number" min={config.practice ? 5 : 300} max="420" value={config.deploymentSec} onChange={(e) => set({ deploymentSec: Number(e.target.value) })} /></div>
+          <div className="field"><label htmlFor="rings">Zone closures, % of play</label><input id="rings" value={rings} onChange={(e) => setRings(e.target.value)} placeholder="40, 60" /></div>
+          <div className="field"><label htmlFor="badge">Target badges</label><select id="badge" value={config.badgeMode} onChange={(e) => set({ badgeMode: e.target.value as GameConfig['badgeMode'] })}><option value="both">Printed or on the phone</option><option value="printed">Printed only</option><option value="live">On the phone only</option></select></div>
+        </div>
+        {config.practice && <label className="check"><input type="checkbox" checked={config.allowIncompleteSquads} onChange={(e) => set({ allowIncompleteSquads: e.target.checked })} />Allow squads with fewer than four people</label>}
+        <label className="check"><input type="checkbox" checked={config.lateJoin} onChange={(e) => set({ lateJoin: e.target.checked })} />Late players can fill empty seats until the finale</label>
+      </fieldset>
+      {GROUPS.map((g) => (
+        <fieldset key={g.title} disabled={locked}><legend>{g.title}</legend><div className="rule-grid">
+          {g.fields.map(([key, name]) => <div key={key} className="field"><label htmlFor={key}>{name}</label><input id={key} type="number" min="0" value={config[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></div>)}
+        </div></fieldset>
+      ))}
+      <fieldset disabled={locked}><legend>Points</legend><div className="rule-grid">
+        {POINTS.map(([key, name]) => <div key={key} className="field"><label htmlFor={key}>{name}</label><input id={key} type="number" min="0" value={config.points[key]} onChange={(e) => set({ points: { ...config.points, [key]: Number(e.target.value) } })} /></div>)}
+      </div></fieldset>
+    </form>
+  );
+}

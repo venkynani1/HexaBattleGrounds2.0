@@ -229,6 +229,7 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
   if (existsSync(webRoot)) {
     await app.register(fastifyStatic, {
       root: webRoot,
+      preCompressed: true,
       setHeaders: (reply, path) => {
         // Built files have their hash in the name. Pages and the service worker must always be checked for updates.
         reply.header('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache');

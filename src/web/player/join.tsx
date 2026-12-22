@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ROLE_INFO, ROLES } from '../../shared/constants.ts';
+import type { Role } from '../../shared/constants.ts';
+import { api } from '../lib/api.ts';
+import { Button } from '../ui/common.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { useStore } from './store.ts';
+
+const fromPath = /^\/join\/([A-Za-z0-9]{6})$/.exec(location.pathname)?.[1]?.toUpperCase() ?? '';
+const fromQuery = new URLSearchParams(location.search).get('squad')?.toUpperCase() ?? '';
+
+export function Join() {
+  const { goodbye, signIn } = useStore();
+  const [matchCode, setMatchCode] = useState(fromPath);
+  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'create' | 'join'>(fromQuery ? 'join' : 'create');
+  const [squadName, setSquadName] = useState('');
+  const [squadCode, setSquadCode] = useState(fromQuery);
+  const [role, setRole] = useState<Role | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [error, setError] = useState('');
+  const [found, setFound] = useState<{ name: string; taken: Role[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // As soon as a squad code is complete, show which squad it is and which roles are left.
+  useEffect(() => {
+    setFound(null);
+    if (mode !== 'join' || squadCode.trim().length !== 6) return undefined;
+    let current = true;
+    api<{ name: string; taken: Role[] }>('GET', `/api/squad/${encodeURIComponent(squadCode.trim())}`).then(
+      (squad) => { if (current) { setFound(squad); setError(''); } },
+      (e: Error) => { if (current) setError(e.message); },
+    );
+    return () => { current = false; };
+  }, [mode, squadCode]);
+
+  const taken = mode === 'join' ? (found?.taken ?? []) : [];
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    if (!role || taken.includes(role)) { setError('Choose a role that is free'); return; }
+    if (!agreed) { setError('Agree to the ground rules first'); return; }
+    setBusy(true);
+    try {
+      const { token } = await api<{ token: string }>('POST', '/api/join', {
+        matchCode, name, role, squad: mode === 'create' ? { mode, name: squadName } : { mode, code: squadCode },
+      });
+      history.replaceState(null, '', '/');
+      signIn(token);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="page">
+      <header className="masthead">
+        <span className="plate"><Icon name="scout" size={34} /></span>
+        <h1>Office Shadows</h1>
+      </header>
+      {goodbye && <p className="banner">{goodbye}</p>}
+      <form className="stack loose" onSubmit={(e) => void submit(e)}>
+        <div className="field">
+          <label htmlFor="match">Match code</label>
+          <input id="match" className="code" value={matchCode} onChange={(e) => setMatchCode(e.target.value)} maxLength={6} autoCapitalize="characters" autoComplete="off" spellCheck={false} required aria-describedby="match-help" />
+          <span id="match-help" className="small soft">On the poster, or from your Game Master.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="name">Your nickname</label>
+          <input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} autoComplete="nickname" required aria-describedby="name-help" />
+          <span id="name-help" className="small soft">Everyone can see it. A nickname is enough.</span>
+        </div>
+
+        <fieldset>
+          <legend>Your squad</legend>
+          <div className="switch">
+            <button type="button" aria-pressed={mode === 'create'} onClick={() => setMode('create')}>Start one</button>
+            <button type="button" aria-pressed={mode === 'join'} onClick={() => setMode('join')}>Join one</button>
+          </div>
+          {mode === 'create' ? (
+            <div className="field">
+              <label htmlFor="squad-name">Squad name</label>
+              <input id="squad-name" value={squadName} onChange={(e) => setSquadName(e.target.value)} maxLength={20} autoComplete="off" required />
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor="squad-code">Squad code</label>
+              <input id="squad-code" className="code" value={squadCode} onChange={(e) => setSquadCode(e.target.value)} maxLength={6} autoCapitalize="characters" autoComplete="off" spellCheck={false} required />
+              {found && <span className="small good">You are joining {found.name}.</span>}
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset>
+          <legend>Your role</legend>
+          <div className="roles">
+            {ROLES.map((r) => (
+              <label key={r} className={`role-card role-${r}`}>
+                <input type="radio" name="role" value={r} checked={role === r} disabled={taken.includes(r)} onChange={() => setRole(r)} />
+                <span className="role-mark"><Icon name={r} /></span>
+                <span><strong>{ROLE_INFO[r].name}{taken.includes(r) && ' (taken)'}</strong><span className="small soft">{ROLE_INFO[r].blurb}</span></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <section className="ground-rules">
+          <h3>Ground rules</h3>
+          <ul>
+            <li>Walk. Running never helps: stations make you wait between scans.</li>
+            <li>Stand still before you use the camera, clear of stairs, doors and roads.</li>
+            <li>Stay out of areas marked “No entry”, and leave people who are working alone.</li>
+            <li>Point the camera at target badges only, never at bystanders.</li>
+            <li>In a real emergency, forget the game and follow site instructions.</li>
+          </ul>
+          <label className="check"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />I will play by these rules</label>
+        </section>
+        {error && <p className="error" role="alert">{error}</p>}
+        <Button type="submit" kind="main" busy={busy}>Join the match</Button>
+        <details className="small soft">
+          <summary>What this game stores</summary>
+          <p>Your nickname, squad, role and what happens in the match. The organiser’s server deletes it automatically after a set time, 30 days unless they changed it. Camera pictures never leave your phone. Location is off unless you turn it on.</p>
+        </details>
+      </form>
+    </main>
+  );
+}

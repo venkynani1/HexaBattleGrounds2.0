@@ -9,7 +9,6 @@ import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 import { CampusSchema } from '../shared/campus.ts';
-import { practiceConfig, defaultConfig } from '../shared/config.ts';
 import { HostCommandSchema, JoinSchema } from '../shared/protocol.ts';
 import { sampleCampus } from '../shared/sample-campus.ts';
 import { newSecret, STATION_PREFIX, TAG_PREFIX } from './engine/ids.ts';
@@ -151,7 +150,6 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
       const { keepSquads, config } = z.object({ keepSquads: z.boolean(), config: z.unknown().optional() }).parse(request.body);
       return service.newMatch(keepSquads, config);
     });
-    host.get('/api/host/presets', async () => ({ full: defaultConfig(), practice: practiceConfig() }));
     host.post('/api/host/relink', async (request) => {
       const { playerId } = z.object({ playerId: z.string() }).parse(request.body);
       return { token: await service.relink(playerId) };

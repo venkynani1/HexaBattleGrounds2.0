@@ -45,3 +45,12 @@ export async function pointAt(page: Page, text: string | null, size = 360, dx = 
   }
   await page.evaluate(([m, s, d]) => (window as unknown as { showQr: (m: unknown, s: number, d: number) => void }).showQr(m, s as number, d as number), [modules, size, dx] as const);
 }
+
+/** Shows the camera a QR code exactly as another phone has drawn it. */
+export async function showModules(page: Page, path: string): Promise<void> {
+  const dots = [...path.matchAll(/M(\d+) (\d+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  const size = Math.max(...dots.map(([x]) => x)) + 1;
+  const modules = Array.from({ length: size }, () => Array.from({ length: size }, () => false));
+  for (const [x, y] of dots) modules[y]![x] = true;
+  await page.evaluate((m) => (window as unknown as { showQr: (m: unknown, s: number, d: number) => void }).showQr(m, 330, 0), modules);
+}

@@ -261,10 +261,14 @@ export class MatchService {
   private flushEvents(): void {
     const events = this.engine.drain();
     if (events.length === 0) return;
-    this.pending.push(...events);
     for (const e of events) {
       const notice: Notice = { id: ++this.noticeId, at: e.at, text: e.text, tone: e.tone, kind: e.type };
-      for (const h of this.hosts) h.notice(notice);
+      // "You are back in play" means nothing in the host's log without a name.
+      const { players, squads } = this.engine.state;
+      const about = 'playerId' in e.to ? players[e.to.playerId]?.name : 'squadId' in e.to ? squads[e.to.squadId]?.name : undefined;
+      const text = about ? `[${about}] ${e.text}` : e.text;
+      this.pending.push({ ...e, text });
+      for (const h of this.hosts) h.notice({ ...notice, text });
       if ('host' in e.to) continue;
       for (const [id, c] of this.players) {
         const p = this.engine.state.players[id];

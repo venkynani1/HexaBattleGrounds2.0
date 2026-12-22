@@ -3,7 +3,7 @@ import type { Browser, Page } from '@playwright/test';
 import { devices } from '@playwright/test';
 import { ROLES } from '../../src/shared/constants.ts';
 import type { Role } from '../../src/shared/constants.ts';
-import { fakeCamera, pointAt } from './camera.ts';
+import { fakeCamera, pointAt, showModules } from './camera.ts';
 
 const SHOTS = process.env.E2E_SHOTS;
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -25,6 +25,7 @@ async function phone(browser: Browser, who: string, ios: boolean): Promise<Page>
 /** Reads the clue a phone is showing for its own role. */
 const clue = async (page: Page, title: string) => (await page.locator('.mission', { hasText: title }).locator('.clues strong').allInnerTexts()).join(' ');
 
+// Driving nine browsers at once takes a while, most of it in the pages and not the game.
 test('two squads play a whole match, from sign-up to results', async ({ browser }) => {
   const hostContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const host = await hostContext.newPage();
@@ -47,6 +48,7 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await host.getByRole('button', { name: 'Rules' }).click();
     await host.getByRole('button', { name: 'Practice defaults' }).click();
     await host.getByLabel('Deployment seconds').fill('60');
+    await host.getByLabel('Knockout seconds').fill('15');
     await host.getByRole('button', { name: 'Save rules' }).click();
     await expect(host.getByText('Rules saved')).toBeVisible();
     await shot(host, 'host-rules');
@@ -106,7 +108,7 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await expect(owls.scout.getByText('Walk to your spawn')).toBeVisible();
     await shot(owls.scout, 'phone-deploy');
     const spawn = await owls.scout.locator('.sign h2').innerText();
-    const id = await owls.scout.evaluate(async () => '').then(() => ({ 'Atrium desk': 's-atrium', 'Atrium pillar': 's-stairs', 'Café noticeboard': 's-cafe', 'Terrace bench': 's-terrace', 'Games table': 's-games', 'Garden arch': 's-garden', 'Plaza fountain': 's-plaza' })[spawn]!);
+    const id = await owls.scout.evaluate((s) => (({ 'Atrium desk': 's-atrium', 'Atrium pillar': 's-stairs', 'Café noticeboard': 's-cafe', 'Terrace bench': 's-terrace', 'Games table': 's-games', 'Garden arch': 's-garden', 'Plaza fountain': 's-plaza' }) as Record<string, string>)[s]!, spawn);
     await owls.scout.getByRole('button', { name: 'Scan', exact: true }).click();
     await expect(owls.scout.locator('.camera video')).toBeVisible();
     await shot(owls.scout, 'phone-scanner');
@@ -166,9 +168,19 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
 
   await test.step('a live badge on one phone is read by another', async () => {
     const target = tigers.scout;
+    const { gunner } = owls;
     await target.getByRole('button', { name: 'Show my target badge' }).click();
     await expect(target.locator('.badge-code .qr')).toBeVisible();
     await shot(target, 'phone-badge');
+    await gunner.getByRole('button', { name: 'Aim' }).click();
+    // Copy the code off one screen and hold it up to the other phone's camera.
+    const path = await target.locator('.badge-code .qr path').getAttribute('d');
+    await showModules(gunner, path!);
+    await expect(gunner.getByText('Target locked')).toBeVisible();
+    await gunner.getByRole('button', { name: 'Fire' }).click();
+    await expect(gunner.locator('.impact')).toContainText('−25');
+    await gunner.getByRole('button', { name: 'Lower the weapon' }).click();
+    await pointAt(gunner, null);
     await target.getByRole('button', { name: 'Close' }).click();
   });
 
@@ -176,7 +188,7 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await expect(tigers.medic.getByRole('heading', { name: 'Knocked out' })).toHaveCount(0, { timeout: 60_000 });
     await expect(tigers.medic.locator('.vitals strong')).toHaveText('50');
     await tigers.medic.getByRole('button', { name: 'Treat' }).click();
-    await tigers.medic.getByRole('button', { name: 'Heal' }).click();
+    await tigers.medic.locator('.roster li', { hasText: '(you)' }).getByRole('button', { name: 'Heal' }).click();
     await expect(tigers.medic.locator('.vitals strong')).toHaveText('100');
     await shot(tigers.medic, 'phone-squad');
   });

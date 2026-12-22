@@ -58,12 +58,13 @@ export const useStore = create<Store>((set) => ({
   },
   toast(text, tone = 'info') {
     const id = ++toastId;
-    // Three at most: more than that hides the game.
-    set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, text, tone }].slice(-3) }));
+    set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, text, tone }].slice(-2) }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), tone === 'bad' || tone === 'warn' ? 7_000 : 4_500);
   },
 }));
 
+/** Routine news goes to the log only. */
+const QUIET = new Set(['join', 'scan', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
 const LOUD = new Set(['live', 'ring', 'ring.warning', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
 
 function connect(token: string): void {
@@ -88,8 +89,7 @@ function connect(token: string): void {
     set((old) => ({ log: [notice, ...old.log].slice(0, 60) }));
     if (notice.kind === 'hit' || notice.kind === 'down') { set({ hurtAt: Date.now() }); feedback('hurt'); }
     else if (LOUD.has(notice.kind)) feedback('alert');
-    // Everyone hears about every knockout in the log, but only large moments interrupt.
-    if (notice.kind !== 'knockout') get().toast(notice.text, notice.tone);
+    if (!QUIET.has(notice.kind)) get().toast(notice.text, notice.tone);
   });
   s.on('closed', (reason: string) => get().signOut(reason));
 }

@@ -49,7 +49,7 @@ export function HostApp() {
         ))}
         <button type="button" className="logout" onClick={() => void logout()}>Sign out</button>
       </nav>
-      <main className={`host-page ${page}`}>
+      <main className="host-page">
         {page === 'control' && <Control view={view} />}
         {page === 'squads' && <Squads view={view} />}
         {page === 'campus' && <CampusEditor />}

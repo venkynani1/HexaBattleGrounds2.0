@@ -85,6 +85,7 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 
 .floor { display: block; width: 100%; height: auto; background: #0e1113; border-radius: 6px; font-family: var(--display); font-weight: 600; user-select: none; }
 .floor-base { fill: #0e1113; }
+.floor image { opacity: 0.5; }
 .floor text { paint-order: stroke; stroke: #0e1113; stroke-width: 5px; stroke-linejoin: round; fill: var(--ink); pointer-events: none; }
 .zone polygon { fill: rgb(103 179 255 / 0.17); stroke: #7f98ab; stroke-width: 3; }
 .zone.core polygon { fill: rgb(255 199 41 / 0.2); stroke: var(--sign); }

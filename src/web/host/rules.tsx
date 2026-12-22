@@ -1,7 +1,7 @@
 import { useState } from 'react';
+import { defaultConfig, practiceConfig } from '../../shared/config.ts';
 import type { GameConfig } from '../../shared/config.ts';
 import type { HostView } from '../../shared/protocol.ts';
-import { api } from '../lib/api.ts';
 import { Button } from '../ui/common.tsx';
 import { command } from './store.ts';
 
@@ -22,15 +22,14 @@ export function Rules({ view }: { view: HostView }) {
   const [rings, setRings] = useState(view.match.config.ringPercents.join(', '));
   const locked = view.match.status !== 'lobby';
   const set = (patch: Partial<GameConfig>) => setConfig({ ...config, ...patch });
-  const preset = async (name: 'full' | 'practice') => {
-    const next = (await api<Record<'full' | 'practice', GameConfig>>('GET', '/api/host/presets'))[name];
+  const preset = (next: GameConfig) => {
     setConfig(next);
     setRings(next.ringPercents.join(', '));
   };
   const save = () => command({ type: 'config', config: { ...config, ringPercents: rings.split(',').map((r) => r.trim()).filter(Boolean).map(Number) } });
   return (
     <form className="stack loose rules" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <header className="row wrap apart"><h1>Rules</h1><div className="row wrap"><Button disabled={locked} onClick={() => preset('full')}>Full match defaults</Button><Button disabled={locked} onClick={() => preset('practice')}>Practice defaults</Button><Button type="submit" kind="main" disabled={locked}>Save rules</Button></div></header>
+      <header className="row wrap apart"><h1>Rules</h1><div className="row wrap"><Button disabled={locked} onClick={() => preset(defaultConfig())}>Full match defaults</Button><Button disabled={locked} onClick={() => preset(practiceConfig())}>Practice defaults</Button><Button type="submit" kind="main" disabled={locked}>Save rules</Button></div></header>
       {locked && <p className="warn">Rules are locked while a match is running or finished. Open a new match to change them.</p>}
       <fieldset disabled={locked}><legend>Match</legend>
         <label className="check"><input type="checkbox" checked={config.practice} onChange={(e) => set({ practice: e.target.checked, ...(e.target.checked ? {} : { allowIncompleteSquads: false, durationMin: [60, 75, 90].includes(config.durationMin) ? config.durationMin : 75, deploymentSec: Math.max(300, config.deploymentSec) }) })} />Practice match: short times and incomplete squads allowed</label>

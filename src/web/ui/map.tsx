@@ -57,11 +57,12 @@ export function FloorMap({ floor, token, zoneClass, zoneNote, stations, onStatio
       {floor.zones.map((zone) => {
         const c = centroid(zone.polygon);
         const top = Math.min(...zone.polygon.map((p) => p.y));
+        const bottom = Math.max(...zone.polygon.map((p) => p.y));
         return (
           <g key={zone.id} className={`zone ${zoneClass(zone)}`} onPointerDown={onZone && ((e) => { e.stopPropagation(); onZone(zone.id); })}>
             <polygon points={zone.polygon.map((p) => `${x(p)},${p.y}`).join(' ')} />
             <text x={x(c)} y={top + unit * 1.5} fontSize={unit * 1.15} textAnchor="middle">{zone.name}</text>
-            {zoneNote?.(zone) && <text className="zone-note" x={x(c)} y={top + unit * 2.7} fontSize={unit * 0.9} textAnchor="middle">{zoneNote(zone)}</text>}
+            {zoneNote?.(zone) && <text className="zone-note" x={x(c)} y={bottom - unit * 0.6} fontSize={unit * 0.9} textAnchor="middle">{zoneNote(zone)}</text>}
           </g>
         );
       })}

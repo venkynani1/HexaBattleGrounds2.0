@@ -12,7 +12,9 @@ import { Scanner } from './scanner.tsx';
 import { Board } from './scores.tsx';
 import { Shooter } from './shooter.tsx';
 import { SquadTab } from './squad.tsx';
-import { send } from './store.ts';
+import { send, useStore } from './store.ts';
+
+const feedbackNote = (note: string) => useStore.getState().toast(note, 'good');
 
 type Tab = 'map' | 'missions' | 'squad' | 'scores';
 type Overlay = 'scan' | 'shoot' | 'badge' | null;
@@ -45,6 +47,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
     const position = await currentPosition();
     const done = await send({ type: 'scan', code, position });
     if (!done) return false;
+    feedbackNote(done.note);
     setOverlay(null);
     if (match.status !== 'deploy') setTab('missions');
     return true;

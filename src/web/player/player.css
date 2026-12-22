@@ -118,7 +118,7 @@ button.sign { border: 0; font: inherit; text-align: left; cursor: pointer; width
 .stats div { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding: 0.4rem 0; }
 .stats dd { margin: 0; font: 700 1.5rem/1 var(--display); }
 
-.toasts { position: fixed; inset: calc(0.6rem + env(safe-area-inset-top)) 0.75rem auto; display: flex; flex-direction: column; gap: 0.4rem; align-items: center; pointer-events: none; z-index: 60; }
+.toasts { position: fixed; inset: calc(0.6rem + env(safe-area-inset-top)) 0.75rem auto; display: flex; flex-direction: column; gap: 0.4rem; align-items: center; pointer-events: none; z-index: 35; }
 .toast { background: var(--ink); color: var(--ground); font-weight: 600; padding: 0.65rem 0.95rem; border-radius: 6px; max-width: 32rem; box-shadow: 0 6px 24px rgb(0 0 0 / 0.5); animation: drop-in 0.18s ease-out; }
 .toast.good { background: var(--good); color: #04160c; } .toast.bad { background: var(--bad); color: #1c0503; } .toast.warn { background: var(--sign); color: var(--sign-ink); }
 @keyframes drop-in { from { transform: translateY(-0.8rem); opacity: 0; } }
@@ -127,7 +127,7 @@ button.sign { border: 0; font: inherit; text-align: left; cursor: pointer; width
 .cover { position: fixed; inset: 0; z-index: 40; background: var(--ground); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; padding: 1.5rem; }
 .cover h1 { font-size: 4rem; } .cover p { max-width: 26rem; font-size: 1.1rem; }
 .cover.emergency { background: var(--bad-deep); color: #fff; z-index: 50; }
-.cover.emergency h1 { font-size: clamp(6rem, 34vw, 11rem); line-height: 0.8; }
+.cover.emergency h1 { font-size: clamp(6rem, 34vw, 11rem); line-height: 1; }
 .cover.emergency p { font-size: 1.35rem; font-weight: 600; }
 .cover.down { background: #2a0f0c; }
 .huge { font: 700 6rem/0.9 var(--display); color: var(--bad); }

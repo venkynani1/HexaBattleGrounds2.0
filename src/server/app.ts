@@ -43,7 +43,7 @@ export function describeError(error: unknown): { status: number; code: string; m
 }
 
 export async function buildApp(service: MatchService, env: Env, webRoot: string): Promise<FastifyInstance> {
-  const app = Fastify({ trustProxy: env.trustProxy, bodyLimit: 512 * 1024 });
+  const app = Fastify({ trustProxy: (_address: string, hop: number) => hop < env.trustProxy, bodyLimit: 512 * 1024 });
   const secure = env.publicUrl?.startsWith('https://') ?? false;
   const wsOrigin = env.publicUrl?.replace(/^http/, 'ws');
 
@@ -238,6 +238,6 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
     app.get('/join/:code', async (_request, reply) => reply.sendFile('index.html'));
   }
 
-  attachSockets(app, service, env.trustProxy);
+  attachSockets(app, service, env.trustProxy > 0);
   return app;
 }

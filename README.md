@@ -1,0 +1,61 @@
+# OFFICE SHADOWS
+
+A squad game played on a real campus with employees' own phones. Up to 25 squads of four walk between QR stations, solve missions together, tag
+rivals through the phone camera, and meet at the Core for the finale. A Game Master runs everything from a browser.
+
+Players walk. The game never asks anyone to run or to enter a restricted area, and the host can stop every phone with one button.
+
+## Start it
+
+You need [Node.js](https://nodejs.org) 22.12 or newer.
+
+- **Windows:** double-click `start.cmd`.
+- **Mac or Linux:** run `./start.sh`.
+
+The window prints the addresses and a host password. Players use `/`, the Game Master uses `/host`. A made-up sample campus is loaded so you can try
+everything at once.
+
+Phone cameras only work over HTTPS, so phones need one more step: see [Deployment](docs/DEPLOYMENT.md).
+
+## What is in it
+
+| Area | Included |
+| --- | --- |
+| Players | Join by code or QR, nickname only, squads of four, one role each, reconnect, move to a new phone |
+| Roles | Cryptographer, Scout, Medic, Gunner, each with their own actions and private clues |
+| Missions | Vault, cipher, signal, timed, relay and question missions, checked on the server |
+| Camera shooter | Aim at a player's QR badge, live on a phone or printed. Health, ammo, reload, healing, recovery |
+| Match | Deployment, shrinking zones, supply drops, special events, Core finale, results |
+| Game Master | Live control, emergency stop, campus and mission editors, floor plan upload, posters, rules, history, CSV |
+| Server | One authority for every rule, saved to PostgreSQL or a built-in database, resumes after a restart |
+
+The shooter is AR-style: it draws over the camera picture and locks on to a QR badge. It does not recognise people or track them in 3D.
+
+## Status
+
+Automated tests cover the rules, the server and the browser apps. **It has not yet been played on real phones or on a campus.** Read
+[Testing](docs/TESTING.md) for what was checked and the rehearsal to do before an event.
+
+## Guides
+
+- [Running a match](docs/OPERATOR_GUIDE.md), for the Game Master
+- [Deployment](docs/DEPLOYMENT.md): hosting, HTTPS, settings and costs
+- [Testing](docs/TESTING.md)
+- [Architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and the [audit of the first version](docs/AUDIT.md)
+
+## Develop
+
+```
+npm install
+npm run dev        # server and pages, reloading on change
+npm run check      # types, lint, tests, build
+npm run test:e2e   # browser tests, after a build
+npm run zip        # release/office-shadows.zip
+```
+
+The first pilot is kept, unchanged, in `legacy/`. The game does not use it.
+
+## Credits
+
+All code, icons and text here were made for this project. Fonts: Barlow and Barlow Condensed (SIL Open Font License). QR reading: zxing-cpp through
+zxing-wasm. Other libraries are listed in `package.json`.

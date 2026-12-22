@@ -172,9 +172,15 @@ export class MatchService {
     const out = this.engine.host(command, this.now());
     if (command.type === 'kick') this.dropConnection(command.playerId, 'removed');
     this.changed();
-    if (wasLobby && this.engine.state.status !== 'lobby') await this.repo.saveContent(this.engine.state.id, this.engine.content);
-    await this.save();
-    await this.repo.audit(`match.${command.type}`, command.type === 'config' ? { config: this.engine.state.config } : command);
+    // The command has already taken effect on every phone. A database fault must not make a safety stop look as if it failed.
+    try {
+      if (wasLobby && this.engine.state.status !== 'lobby') await this.repo.saveContent(this.engine.state.id, this.engine.content);
+      await this.save();
+      await this.repo.audit(`match.${command.type}`, command.type === 'config' ? { config: this.engine.state.config } : command);
+    } catch (error) {
+      console.error('Host action applied but not saved yet, will retry:', error instanceof Error ? error.message : error);
+      this.scheduleSave();
+    }
     return out;
   }
 

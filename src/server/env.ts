@@ -11,7 +11,7 @@ const EnvSchema = z.object({
   DATA_DIR: z.preprocess(blankIsUnset, z.string().default('./data')),
   HOST_PASSWORD: optional(z.string().min(12, 'Use at least 12 characters')),
   PUBLIC_URL: optional(z.string().url()),
-  TRUST_PROXY: z.preprocess(blankIsUnset, z.enum(['0', '1']).default('0')),
+  TRUST_PROXY: z.preprocess(blankIsUnset, z.coerce.number().int().min(0).max(5).default(0)),
   RETENTION_DAYS: z.preprocess(blankIsUnset, z.coerce.number().int().min(1).max(365).default(30)),
 });
 
@@ -24,7 +24,8 @@ export interface Env {
   /** True when nobody set a password, so the one printed at start-up is the only way in. */
   generatedPassword: boolean;
   publicUrl: string | undefined;
-  trustProxy: boolean;
+  /** How many proxies sit in front of the server. Only their entries in X-Forwarded-For are believed. */
+  trustProxy: number;
   retentionDays: number;
 }
 
@@ -37,6 +38,6 @@ export function readEnv(source: NodeJS.ProcessEnv): Env {
   return {
     port: e.PORT, host: e.HOST, databaseUrl: e.DATABASE_URL, dataDir: e.DATA_DIR,
     hostPassword: e.HOST_PASSWORD ?? randomBytes(9).toString('base64url'), generatedPassword: !e.HOST_PASSWORD,
-    publicUrl: e.PUBLIC_URL?.replace(/\/$/, ''), trustProxy: e.TRUST_PROXY === '1', retentionDays: e.RETENTION_DAYS,
+    publicUrl: e.PUBLIC_URL?.replace(/\/$/, ''), trustProxy: e.TRUST_PROXY, retentionDays: e.RETENTION_DAYS,
   };
 }

@@ -64,6 +64,18 @@ describe('host access', () => {
   });
 });
 
+it('limits password guesses by real address, whatever the visitor claims', async () => {
+  const { buildApp } = await import('../../src/server/app.ts');
+  const { readEnv } = await import('../../src/server/env.ts');
+  const app = await buildApp(server.service, readEnv({ HOST_PASSWORD: PASSWORD, TRUST_PROXY: '1' }), '');
+  const guess = (n: number, real: string) => app.inject({ method: 'POST', url: '/api/host/login', headers: { 'x-forwarded-for': `10.0.0.${n}, ${real}` }, payload: { password: `guess number ${n}` } });
+  const codes = [];
+  for (let i = 0; i < 9; i++) codes.push((await guess(i, '203.0.113.5')).statusCode);
+  expect(codes.at(-1)).toBe(429);
+  expect((await guess(1, '203.0.113.6')).statusCode).toBe(401);
+  await app.close();
+});
+
 describe('campus storage', () => {
   it('saves and reloads the map exactly, keeps station codes, and blocks stale edits', async () => {
     const saved = await host.call<{ revision: number; campus: unknown; codes: Record<string, string> }>('PUT', '/api/host/campus', { campus: sampleCampus(), revision: 0 });
@@ -158,6 +170,22 @@ describe('a match over real sockets', () => {
     expect(p['Bravo-scout']!.view.clock.pauseMessage).toBe('Fire drill');
     expect(await p['Bravo-gunner']!.send({ type: 'scan', code: stationCode('s-cafe') })).toMatchObject({ ok: false, code: 'paused' });
     await host.command({ type: 'resume' });
+  });
+
+  it('still stops play when the database is unreachable, and saves once it is back', async () => {
+    const real = db.transaction;
+    const query = db.query;
+    const down = () => Promise.reject(new Error('database down'));
+    Object.assign(db, { transaction: down, query: down });
+    try {
+      expect(await host.command({ type: 'emergency', message: 'Offline test' })).toMatchObject({ status: 200 });
+      await until(() => p['Bravo-scout']!.view.clock.pauseMessage === 'Offline test');
+    } finally {
+      Object.assign(db, { transaction: real, query });
+    }
+    await host.command({ type: 'resume' });
+    const feed = await host.call<{ text: string }[]>('GET', '/api/host/feed');
+    expect(feed.body.some((f) => f.text.includes('Offline test'))).toBe(true);
   });
 
   it('survives a restart with the same sessions, health and clock', async () => {

@@ -1,0 +1,52 @@
+# Testing
+
+Checked on 22 December 2026, on one Linux machine.
+
+## Checked automatically
+
+| Check | Result |
+| --- | --- |
+| Rules, puzzles, scoring, views, permissions, server and database | 95 tests pass. The 19 server tests also pass on PostgreSQL 16. |
+| Browser: one host and eight phones play a whole match | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
+| Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
+| 100 simulated players for 60 seconds, PostgreSQL | 2,789 actions, 99% answered within 10 ms, no drops or failed saves |
+| Server killed and restarted | A finished match was intact. A separate test resumes a running match after a normal stop. |
+
+The simulated players ran on the same machine as the server. This says the server is fast enough. It says nothing about Wi-Fi.
+
+## Not checked yet
+
+- Real Android phones and iPhones, their cameras, and Safari.
+- Badge and poster scanning distance, in real light and while people move.
+- Campus Wi-Fi or mobile data, and movement between access points.
+- Public hosting of any kind, and the Docker image.
+- Battery use over a full match, and the game on a real campus.
+
+## Rehearsal before an event
+
+Use at least two Android phones and two iPhones, one of them old, over the real address and the campus network.
+
+| Try | Pass when |
+| --- | --- |
+| Join by QR, then lock and unlock the phone | It comes back to the same place within ten seconds |
+| Scan each poster | It reads within three seconds from about an arm's length |
+| Aim at a printed badge and at a phone badge | Note the farthest distance that locks. Print larger or change the rules if it is too short. |
+| Walk between buildings | The game reconnects by itself |
+| Turn mobile data off and on during a mission | Nothing is lost or counted twice |
+| Emergency stop | Every screen turns red within two seconds |
+| Restart the server in mid-match | The match resumes, and phones reconnect |
+| Play for 75 minutes | Phones stay usable. Note the battery used. |
+| All players online together | No "Reconnecting" across many phones |
+
+## Run the tests
+
+```
+npm run check
+npm run test:e2e
+TEST_DATABASE_URL=postgres://… npx vitest run tests/integration
+HOST_PASSWORD=… npm run simulate -- --url https://… --squads 25 --seconds 60
+```
+
+Use an empty database for tests. **The simulation replaces the campus with the sample and clears the lobby**, so never run it on a server that holds
+your real campus. For a server that is not on your own computer, add `--yes`. The browser tests need Chromium once:
+`npx playwright install chromium`.

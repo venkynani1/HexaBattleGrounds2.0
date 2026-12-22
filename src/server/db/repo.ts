@@ -21,6 +21,8 @@ async function insert(q: Queryable, table: string, columns: string[], rows: unkn
 
 export class Repo {
   readonly db: Db;
+  /** Host sessions already checked, so that an emergency stop still works while the database is unreachable. */
+  private hostSessions = new Map<string, number>();
   constructor(db: Db) { this.db = db; }
 
   /* ---------- Campus ---------- */
@@ -205,9 +207,15 @@ export class Repo {
     await this.db.query('INSERT INTO shadows.host_sessions (token_hash, expires_at) VALUES ($1, now() + make_interval(hours => $2::int))', [hashToken(token), hours]);
   }
   async hostSession(token: string): Promise<boolean> {
-    return (await this.db.query('SELECT 1 FROM shadows.host_sessions WHERE token_hash = $1 AND expires_at > now()', [hashToken(token)])).length > 0;
+    const hash = hashToken(token);
+    if ((this.hostSessions.get(hash) ?? 0) > Date.now()) return true;
+    this.hostSessions.delete(hash);
+    const [row] = await this.db.query<{ expires_at: string | Date }>('SELECT expires_at FROM shadows.host_sessions WHERE token_hash = $1 AND expires_at > now()', [hash]);
+    if (row) this.hostSessions.set(hash, new Date(row.expires_at).getTime());
+    return Boolean(row);
   }
   async deleteHostSession(token: string): Promise<void> {
+    this.hostSessions.delete(hashToken(token));
     await this.db.query('DELETE FROM shadows.host_sessions WHERE token_hash = $1', [hashToken(token)]);
   }
 

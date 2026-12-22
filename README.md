@@ -12,8 +12,8 @@ You need [Node.js](https://nodejs.org) 22.12 or newer.
 - **Windows:** double-click `start.cmd`.
 - **Mac or Linux:** run `./start.sh`.
 
-The window prints the addresses and a host password. Players use `/`, the Game Master uses `/host`. A made-up sample campus is loaded so you can try
-everything at once.
+The window prints the addresses and a host password. Players use `/`, the Game Master uses `/host`. To try everything at once, press
+**Load the sample campus** on the Campus page.
 
 Phone cameras only work over HTTPS, so phones need one more step: see [Deployment](docs/DEPLOYMENT.md).
 

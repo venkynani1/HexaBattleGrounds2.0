@@ -17,6 +17,7 @@ The Vercel project is `office-shadows`. `vercel.json` holds its settings, and `a
 
 - **Database:** a free Neon database, connected to the project from Vercel's Storage page. This sets `DATABASE_URL`. The tables are made on first start.
 - **Password:** `HOST_PASSWORD` under **Settings, Environment Variables**. Redeploy after changing it.
+  Use a long one before real floor plans go in: anyone who guesses it can see them and control the match.
 - **Deploying:** pushes to GitHub do not deploy, so nobody can change the game by accident during an event. Deploy on purpose from the Vercel
   dashboard, and never while a match is running.
 

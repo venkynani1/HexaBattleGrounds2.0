@@ -9,7 +9,7 @@ const EnvSchema = z.object({
   HOST: z.preprocess(blankIsUnset, z.string().default('0.0.0.0')),
   DATABASE_URL: optional(z.string().url()),
   DATA_DIR: z.preprocess(blankIsUnset, z.string().default('./data')),
-  HOST_PASSWORD: optional(z.string().min(12, 'Use at least 12 characters')),
+  HOST_PASSWORD: optional(z.string().min(4, 'Use at least 4 characters')),
   PUBLIC_URL: optional(z.string().url()),
   TRUST_PROXY: z.preprocess(blankIsUnset, z.coerce.number().int().min(0).max(5).default(0)),
   SEVERAL_SERVERS: z.preprocess(blankIsUnset, z.enum(['0', '1']).default('0')),

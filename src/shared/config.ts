@@ -1,0 +1,86 @@
+import { z } from 'zod';
+
+const int = (min: number, max: number, value: number) => z.number().int().min(min).max(max).default(value);
+
+/** Host-configurable rules. Every value is bounded so a typo cannot break a live event. */
+export const GameConfigSchema = z
+  .object({
+    /** Practice relaxes the 60/75/90-minute and 5–7-minute limits, and is labelled on every screen. */
+    practice: z.boolean().default(false),
+    durationMin: int(3, 90, 75),
+    deploymentSec: int(5, 420, 360),
+    allowIncompleteSquads: z.boolean().default(false),
+    lateJoin: z.boolean().default(true),
+
+    maxHp: int(50, 200, 100),
+    ammo: int(1, 30, 8),
+    reloadSec: int(1, 15, 4),
+    fireCooldownSec: int(1, 10, 2),
+    damage: int(5, 100, 25),
+    recoverySec: int(10, 180, 45),
+    recoveryHp: int(10, 200, 50),
+    healAmount: int(5, 100, 50),
+    healCooldownSec: int(5, 180, 45),
+    reviveCooldownSec: int(5, 180, 30),
+    protectionSec: int(0, 60, 10),
+
+    /** How long one check-in proves that a player is at a station. */
+    presenceSec: int(60, 900, 300),
+    /** Minimum gap between check-ins at two different stations. Removes any reason to run. */
+    minTravelSec: int(0, 300, 30),
+    badgeMode: z.enum(['both', 'printed', 'live']).default('both'),
+    badgeRotationSec: int(10, 60, 15),
+
+    /** Percentages of play time at which each ring closes, and the notice given beforehand. */
+    ringPercents: z.array(z.number().int().min(5).max(95)).max(4).default([40, 60]),
+    ringWarningSec: int(5, 600, 300),
+    finalePercent: int(50, 95, 80),
+    finaleMinPresent: int(1, 4, 3),
+    syncWindowSec: int(5, 60, 15),
+
+    eventEverySec: int(30, 1800, 480),
+    eventLengthSec: int(20, 900, 240),
+    supplyClaims: int(1, 10, 3),
+
+    points: z
+      .object({
+        deployment: int(0, 500, 25),
+        checkIn: int(0, 500, 10),
+        knockout: int(0, 500, 20),
+        supply: int(0, 500, 40),
+        broadcast: int(0, 500, 60),
+        coreFirst: int(0, 2000, 500),
+        coreStep: int(0, 500, 50),
+        coreMinimum: int(0, 2000, 200),
+      })
+      .prefault({}),
+  })
+  .superRefine((c, ctx) => {
+    const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (!c.practice) {
+      if (![60, 75, 90].includes(c.durationMin)) fail('durationMin', 'A full match lasts 60, 75 or 90 minutes');
+      if (c.deploymentSec < 300) fail('deploymentSec', 'Deployment lasts 5 to 7 minutes');
+      if (c.allowIncompleteSquads) fail('allowIncompleteSquads', 'Incomplete squads are for practice only');
+    }
+    if (c.recoveryHp > c.maxHp) fail('recoveryHp', 'Recovery health cannot exceed full health');
+    const rising = c.ringPercents.every((p, i) => i === 0 || p > c.ringPercents[i - 1]!);
+    if (!rising) fail('ringPercents', 'Ring times must increase');
+    if (c.ringPercents.some((p) => p >= c.finalePercent)) fail('ringPercents', 'Rings must close before the finale');
+  });
+
+export type GameConfig = z.infer<typeof GameConfigSchema>;
+export type GameConfigInput = z.input<typeof GameConfigSchema>;
+
+export const defaultConfig = (): GameConfig => GameConfigSchema.parse({});
+
+export const practiceConfig = (): GameConfig =>
+  GameConfigSchema.parse({
+    practice: true,
+    durationMin: 15,
+    deploymentSec: 60,
+    allowIncompleteSquads: true,
+    minTravelSec: 5,
+    ringWarningSec: 60,
+    eventEverySec: 150,
+    eventLengthSec: 90,
+  });

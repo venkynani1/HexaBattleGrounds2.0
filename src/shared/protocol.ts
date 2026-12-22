@@ -1,0 +1,174 @@
+import { z } from 'zod';
+import type { Building, Point } from './campus.ts';
+import { ITEMS, ROLES, WORLD_EVENTS } from './constants.ts';
+import type { ItemKind, MatchStatus, MissionType, Role, WorldEventKind } from './constants.ts';
+import type { GameConfig } from './config.ts';
+
+/* ---------- Player input ---------- */
+
+export const NameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Use at least 2 characters')
+  .max(20, 'Use at most 20 characters')
+  .regex(/^[\p{L}\p{M}\p{N} _.'-]+$/u, 'Use letters, numbers, spaces and . _ \' -');
+
+export const JoinSchema = z.object({
+  matchCode: z.string().trim().toUpperCase().length(6, 'Match codes have 6 characters'),
+  name: NameSchema,
+  role: z.enum(ROLES),
+  squad: z.discriminatedUnion('mode', [
+    z.object({ mode: z.literal('create'), name: NameSchema }),
+    z.object({ mode: z.literal('join'), code: z.string().trim().toUpperCase().length(6, 'Squad codes have 6 characters') }),
+  ]),
+});
+export type JoinInput = z.infer<typeof JoinSchema>;
+
+const code = z.string().trim().min(4).max(80);
+const id = z.string().min(1).max(64);
+
+export const PlayerCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('ready'), ready: z.boolean() }),
+  z.object({ type: z.literal('role'), role: z.enum(ROLES) }),
+  z.object({ type: z.literal('leave') }),
+  z.object({ type: z.literal('scan'), code, position: z.object({ lat: z.number(), lng: z.number(), accuracyM: z.number().nonnegative() }).optional() }),
+  z.object({ type: z.literal('bindBadge'), code }),
+  z.object({ type: z.literal('badge') }),
+  z.object({ type: z.literal('mission.start'), missionId: id }),
+  z.object({ type: z.literal('mission.submit'), missionId: id, answer: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal('fire'), badge: code.optional() }),
+  z.object({ type: z.literal('reload') }),
+  z.object({ type: z.literal('heal'), targetId: id }),
+  z.object({ type: z.literal('revive'), targetId: id }),
+  z.object({ type: z.literal('recover'), answer: z.string().trim().min(1).max(20) }),
+  z.object({ type: z.literal('pulse') }),
+  z.object({ type: z.literal('item'), item: z.enum(ITEMS), targetId: id.optional(), missionId: id.optional() }),
+  z.object({ type: z.literal('drop.claim'), dropId: id }),
+  z.object({ type: z.literal('broadcast'), answer: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal('core.submit'), answer: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal('core.sync') }),
+  z.object({ type: z.literal('hazard'), message: z.string().trim().min(3).max(200) }),
+]);
+export type PlayerCommand = z.infer<typeof PlayerCommandSchema>;
+
+export const HostCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('start') }),
+  z.object({ type: z.literal('pause') }),
+  z.object({ type: z.literal('emergency'), message: z.string().trim().max(200).default('') }),
+  z.object({ type: z.literal('resume') }),
+  z.object({ type: z.literal('end') }),
+  z.object({ type: z.literal('skipDeployment') }),
+  z.object({ type: z.literal('startFinale') }),
+  z.object({ type: z.literal('triggerEvent'), kind: z.enum(WORLD_EVENTS), checkpointId: id.optional() }),
+  z.object({ type: z.literal('setCheckpoint'), checkpointId: id, enabled: z.boolean() }),
+  z.object({ type: z.literal('announce'), message: z.string().trim().min(1).max(200) }),
+  z.object({ type: z.literal('kick'), playerId: id }),
+  z.object({ type: z.literal('movePlayer'), playerId: id, squadId: id, role: z.enum(ROLES) }),
+  z.object({ type: z.literal('adjustScore'), squadId: id, points: z.number().int().min(-1000).max(1000), reason: z.string().trim().min(3).max(100) }),
+  z.object({ type: z.literal('restorePlayer'), playerId: id }),
+  z.object({ type: z.literal('releaseBadge'), playerId: id }),
+  z.object({ type: z.literal('clearHazard'), hazardId: id }),
+  z.object({ type: z.literal('config'), config: z.unknown() }),
+]);
+export type HostCommand = z.infer<typeof HostCommandSchema>;
+
+/* ---------- Server replies ---------- */
+
+export type Ack<T = unknown> = { ok: true; data: T } | { ok: false; code: string; message: string };
+
+export interface FireResult { hit: boolean; reason: string; targetName?: string; damage?: number; targetHp?: number; knockedOut?: boolean; ammo: number }
+export interface BadgeResult { token: string; expiresInMs: number }
+export interface NoteResult { note: string }
+
+export type Tone = 'info' | 'good' | 'bad' | 'warn';
+export interface Notice { id: number; at: number; text: string; tone: Tone; kind: string }
+
+/* ---------- Views: all times are match-clock milliseconds ---------- */
+
+export interface ClockView { now: number; paused: boolean; emergency: boolean; pauseMessage: string }
+
+export interface BoardRow { squadId: string; name: string; score: number; players: number; knockouts: number; core: number | null; rank: number }
+
+/** The parts of the map that stay the same during a match. Sent once per connection, and again if the campus changes. */
+export interface CampusView {
+  name: string; sample: boolean; buildings: Building[];
+  stations: { id: string; label: string; zoneId: string; position: Point; core: boolean; geo: boolean }[];
+}
+
+export interface StationView {
+  id: string; open: boolean; visited: boolean; spawn: boolean;
+  /** Mission titles, known once the squad has been there, or if the player is a Scout. */
+  missions: { title: string; type: MissionType; points: number; done: boolean }[] | null;
+  drop: boolean;
+}
+
+export interface ZoneStateView { open: boolean; closesAt: number | null }
+
+export interface MissionView {
+  id: string; type: MissionType; title: string; brief: string; points: number; minPresent: number;
+  timeLimitSec: number; status: 'available' | 'active' | 'done' | 'failed';
+  deadline: number | null; lockedUntil: number; retryAt: number | null;
+  shared: string; parts: { role: Role; text: string }[]; hint: string;
+  submitRole: Role | null; canSubmit: boolean; solvedRoles: Role[];
+  route: { label: string; done: boolean }[];
+}
+
+export interface MemberView {
+  id: string; name: string; role: Role; hp: number; shield: number; ready: boolean; online: boolean;
+  recoverAt: number | null; station: string | null; here: boolean; deployed: boolean;
+}
+
+export interface PlayerView {
+  match: {
+    id: string; code: string; status: MatchStatus; config: GameConfig; campusName: string; sampleCampus: boolean;
+    liveAt: number; finaleAt: number; endAt: number; nextRing: { number: number; at: number; warned: boolean } | null; ringsClosed: number;
+  };
+  clock: ClockView;
+  me: {
+    id: string; name: string; role: Role; hp: number; shield: number; ready: boolean;
+    ammo: number; nextShotAt: number; reloadUntil: number; skillAt: number; reviveAt: number; pulseAt: number;
+    recoverAt: number | null; recovery: { prompt: string; retryAt: number; used: boolean } | null;
+    protectedUntil: number; presence: { stationId: string; zoneId: string; label: string; until: number; combat: boolean } | null;
+    nextStationAt: number; badgeNumber: number | null; exposed: boolean;
+    stats: PlayerStats;
+  };
+  squad: { id: string; name: string; code: string; score: number; members: MemberView[]; items: { kind: ItemKind; count: number }[]; spawnId: string | null };
+  stations: StationView[];
+  zones: Record<string, ZoneStateView>;
+  missions: MissionView[];
+  events: { id: string; kind: WorldEventKind; until: number; text: string; broadcast?: { prompt: string; solved: boolean; lockedUntil: number } }[];
+  drops: { id: string; stationId: string; label: string; until: number; left: number; claimed: boolean }[];
+  pulse: { until: number; zones: { zoneId: string; count: number }[] } | null;
+  signals: number | null;
+  core: {
+    stage: 'breach' | 'sync' | 'decode' | 'captured'; here: boolean; stationLabels: string[]; present: number; needed: number;
+    shared: string; parts: { role: Role; text: string }[]; lockedUntil: number; synced: string[]; syncUntil: number | null; place: number | null; award: number | null;
+  } | null;
+}
+
+export interface PlayerStats { shots: number; hits: number; knockouts: number; downs: number; healed: number; revives: number; missions: number; stations: number }
+
+export interface HostPlayerView {
+  id: string; name: string; role: Role; squadId: string; hp: number; ammo: number; online: boolean; ready: boolean;
+  station: string | null; stationId: string | null; presenceUntil: number | null; recoverAt: number | null; badgeNumber: number | null; stats: PlayerStats;
+}
+export interface HostView {
+  match: PlayerView['match'];
+  clock: ClockView;
+  board: BoardRow[];
+  squads: { id: string; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string }[];
+  players: HostPlayerView[];
+  stations: { id: string; label: string; zoneId: string; enabled: boolean; open: boolean; players: number }[];
+  zones: Record<string, ZoneStateView>;
+  hazards: { id: string; at: number; player: string; station: string | null; message: string; cleared: boolean }[];
+  events: { id: string; kind: WorldEventKind; until: number }[];
+  drops: { id: string; label: string; until: number; left: number }[];
+  problems: string[];
+}
+
+export interface FeedEntry { seq: number; at: number; type: string; text: string }
+
+export interface MatchResults {
+  matchId: string; code: string; endedAt: string; durationMin: number; practice: boolean; campusName: string;
+  board: BoardRow[]; players: { name: string; role: Role; squad: string; stats: PlayerStats }[];
+}

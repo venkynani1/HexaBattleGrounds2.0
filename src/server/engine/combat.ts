@@ -132,22 +132,22 @@ export function revive(e: Engine, p: Player, targetId: string): unknown {
   must(p.reviveAt <= e.clock, 'cooldown', 'Your revive is recharging');
   p.reviveAt = e.clock + medicCooldown(e, e.state.config.reviveCooldownSec);
   p.stats.revives += 1;
-  stand(e, target);
+  stand(e, target, e.clock);
   e.emit({ playerId: target.id }, 'revived', `${p.name} revived you`, 'good');
   return { note: `${target.name} is back in play` };
 }
 
-function stand(e: Engine, target: Player): void {
+function stand(e: Engine, target: Player, at: number): void {
   target.hp = e.state.config.recoveryHp;
   target.recoverAt = null;
   target.recovery = null;
-  target.protectedUntil = e.clock + e.state.config.protectionSec * 1000;
+  target.protectedUntil = at + e.state.config.protectionSec * 1000;
 }
 
 export function recoverPlayers(e: Engine): void {
   for (const p of Object.values(e.state.players)) {
     if (p.recoverAt === null || p.recoverAt > e.clock) continue;
-    stand(e, p);
+    stand(e, p, p.recoverAt);
     e.emit({ playerId: p.id }, 'recovered', 'You are back in play', 'good');
   }
 }

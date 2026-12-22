@@ -74,15 +74,17 @@ function cipher(r: Random, difficulty: number): Puzzle {
 }
 
 function signal(r: Random, difficulty: number): Puzzle {
-  const a = between(r, 2, 12);
+  let a = between(r, 2, 12);
   const n = between(r, 3, 9);
   let terms: number[];
+  // The limits below keep every sequence to one sensible reading. 6, 9, 15, 24 could continue 36 or 39.
   if (difficulty === 1) terms = [0, 1, 2, 3, 4].map((i) => a + i * n);
   else if (difficulty === 2) {
-    const g = between(r, 1, 4);
+    const g = between(r, 1, 2);
     terms = [a];
     for (let i = 0; i < 4; i++) terms.push(terms[i]! + n + i * g);
   } else {
+    if (3 * a === 2 * n) a += 1;
     terms = [a, n];
     for (let i = 2; i < 5; i++) terms.push(terms[i - 1]! + terms[i - 2]!);
   }

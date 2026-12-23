@@ -1,0 +1,6 @@
+{
+  "plugins": ["typescript", "react", "unicorn"],
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": { "react/react-in-jsx-scope": "off", "no-shadow": "off", "react/set-state-in-effect": "off", "unicorn/no-array-sort": "off", "unicorn/no-array-reverse": "off", "unicorn/consistent-function-scoping": "off" },
+  "ignorePatterns": ["legacy", "dist"]
+}

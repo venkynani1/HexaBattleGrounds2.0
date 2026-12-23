@@ -1,0 +1,14 @@
+node_modules/
+.vercel/
+dist/
+data/
+.env
+.env.*
+!.env.example
+*.log
+test-results/
+playwright-report/
+release/
+coverage/
+# Real floor plans are confidential. They live in the database, never in Git.
+private/

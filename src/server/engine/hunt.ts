@@ -1,7 +1,7 @@
 import { centroid, pointInPolygon } from '../../shared/campus.ts';
 import type { Checkpoint, Floor, Point, Zone } from '../../shared/campus.ts';
 import type { CircleView, PersonRow, PlaceView, Position } from '../../shared/protocol.ts';
-import { fallDown } from './combat.ts';
+import { fallDown, wound } from './combat.ts';
 import type { Engine } from './engine.ts';
 import { PASS_PREFIX, readableCode, stripPrefix } from './ids.ts';
 import { openChallenge } from './operations.ts';
@@ -119,7 +119,7 @@ export function hurtOutside(e: Engine): void {
       e.emit({ playerId: p.id }, 'zone.out', `You are outside the zone. Walk to an open zone and scan any QR there. You lose ${config.zoneDamage} HP every ${config.zoneEverySec} seconds from ${config.zoneGraceSec} seconds on`, 'bad');
     }
     while (p.zoneHitAt !== null && p.zoneHitAt <= e.clock && p.hp > 0) {
-      p.hp = Math.max(0, p.hp - config.zoneDamage);
+      wound(p, config.zoneDamage);
       p.zoneHitAt += config.zoneEverySec * 1000;
     }
     if (p.hp > 0) continue;

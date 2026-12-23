@@ -32,7 +32,7 @@ then only scans move people on that map.
 
 ## Setting up the QR codes
 
-Each station has a **QR number**, printed large on its poster, and a **clue for The Stalker**. Hang more codes than the pass needs, and keep enough of
+Each station has a **QR number**, printed large on its poster, and a **clue for The Stalker**. Several squads can solve the same code, each with a puzzle of its own. Hang more codes than the pass needs, and keep enough of
 them in zones that close late. Tell squads the places are hidden, not locked away: every code must be reachable without entering a closed area.
 
 ## Privacy

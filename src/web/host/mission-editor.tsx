@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { MISSION_INFO, MISSION_TYPES } from '../../shared/constants.ts';
+import { LEVELS, MISSION_INFO, MISSION_TYPES } from '../../shared/constants.ts';
 import type { MissionType } from '../../shared/constants.ts';
 import type { Campus, MissionDef } from '../../shared/campus.ts';
 import { Button } from '../ui/common.tsx';
 import { makeId, useCampus } from './campus-store.ts';
 import { ConfirmButton } from './confirm.tsx';
 
-const LEVELS = ['Easy', 'Medium', 'Hard'];
-const HAS_LEVELS = new Set<MissionType>(['vault', 'cipher', 'signal', 'timed']);
+/** These two are written by the Game Master, so there is nothing for the game to make harder. */
+const WRITTEN = new Set<MissionType>(['relay', 'question']);
 
 export function MissionEditor() {
   const { campus, dirty, edit, save, load } = useCampus();
@@ -17,7 +17,7 @@ export function MissionEditor() {
   const mission = campus.missions.find((m) => m.id === chosen);
   const add = (checkpointId: string) => {
     const id = makeId('m');
-    edit((d) => { d.missions.push({ id, checkpointId, type: 'vault', title: 'New vault', brief: '', points: 100, minPresent: 2, timeLimitSec: 0, difficulty: 1, enabled: true, question: '', answers: [], route: [] }); });
+    edit((d) => { d.missions.push({ id, checkpointId, type: 'breaker', title: 'New challenge', brief: '', points: 100, minPresent: 2, timeLimitSec: 0, difficulty: 1, enabled: true, question: '', answers: [], route: [] }); });
     setChosen(id);
   };
   return (
@@ -39,7 +39,7 @@ export function MissionEditor() {
             </section>
           ))}
         </div>
-        <aside className="inspector">{mission ? <MissionPanel key={mission.id} m={mission} campus={campus} onGone={() => setChosen(null)} /> : <p className="soft">Choose a mission to edit it. The game writes the puzzles itself, with different answers for every squad. Only “Local knowledge” questions need your own words.</p>}</aside>
+        <aside className="inspector">{mission ? <MissionPanel key={mission.id} m={mission} campus={campus} onGone={() => setChosen(null)} /> : <p className="soft">Choose a mission to edit it. The game makes the puzzles itself, a different one for every squad. Only “Local knowledge” questions need your own words.</p>}</aside>
       </div>
     </div>
   );
@@ -68,12 +68,12 @@ function MissionPanel({ m, campus, onGone }: { m: MissionDef; campus: Campus; on
           <p className="small soft">At least two stops. A stop in a zone that closes early can leave a squad stranded.</p>
         </div>
       )}
-      {HAS_LEVELS.has(m.type) && <div className="field"><label htmlFor="m-level">Difficulty</label><select id="m-level" value={m.difficulty} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.difficulty = v; }); }}>{LEVELS.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}</select></div>}
+      {!WRITTEN.has(m.type) && <div className="field"><label htmlFor="m-level">Difficulty</label><select id="m-level" value={m.difficulty} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.difficulty = v; }); }}>{LEVELS.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}</select></div>}
       <div className="row">
         <div className="field grow"><label htmlFor="m-points">Points</label><input id="m-points" type="number" min="0" max="1000" step="10" value={m.points} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.points = v; }); }} /></div>
         <div className="field grow"><label htmlFor="m-present">People needed</label><select id="m-present" value={m.minPresent} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.minPresent = v; }); }}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></div>
       </div>
-      <div className="field"><label htmlFor="m-time">Time limit in seconds (0 for none)</label><input id="m-time" type="number" min="0" max="1800" step="10" value={m.timeLimitSec} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.timeLimitSec = v; }); }} /></div>
+      <div className="field"><label htmlFor="m-time">Time limit in seconds (0 for the usual, {MISSION_INFO[m.type].limitSec || 'none'})</label><input id="m-time" type="number" min="0" max="1800" step="10" value={m.timeLimitSec} onChange={(e) => { const v = Number(e.target.value); change((x) => { x.timeLimitSec = v; }); }} /></div>
       <label className="check"><input type="checkbox" checked={m.enabled} onChange={(e) => { const v = e.target.checked; change((x) => { x.enabled = v; }); }} />In use</label>
       <ConfirmButton kind="danger" label="Delete mission" title={`Delete “${m.title}”?`} confirm="Delete" onConfirm={async () => { edit((d) => { d.missions = d.missions.filter((x) => x.id !== m.id); }); onGone(); }}><p>It disappears once you save.</p></ConfirmButton>
     </div>

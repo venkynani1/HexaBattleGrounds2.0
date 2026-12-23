@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { ROLE_INFO, SHOOTER, WORLD_EVENT_INFO } from '../../shared/constants.ts';
+import type { Role } from '../../shared/constants.ts';
 import type { CampusView, PlayerView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
 import { Button, Countdown, Meter } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
+import { RoleFigure } from '../ui/role-art.tsx';
 import { Badge } from './badge.tsx';
 import { CampusMap } from './campus-map.tsx';
-import { LocationGate } from './hunt.tsx';
+import { LocationGate, RivalList } from './hunt.tsx';
 import { currentPosition } from './location.ts';
 import { Missions } from './missions.tsx';
 import { Scanner } from '../ui/scanner.tsx';
@@ -33,6 +36,8 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
   const [tab, setTab] = useState<Tab>('map');
   const [overlay, setOverlay] = useState<Overlay>(null);
   const openMissions = view.missions.filter((m) => m.status !== 'done').length;
+  // A board needs the whole screen. Someone who has yet to check in there still needs the Scan button.
+  const solving = tab === 'missions' && (view.missions.some((m) => m.status === 'active' && m.here && m.type !== 'relay') || Boolean(view.core?.here && view.core.stage !== 'captured'));
 
   // The finale is the one moment when everyone needs the same screen.
   useEffect(() => { if (match.status === 'finale') setTab('missions'); }, [match.status]);
@@ -48,25 +53,33 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
   };
 
   return (
-    <div className="game">
-      <Hud view={view} />
-      <main className="tab-body">
-        {view.me.mustShare && <LocationGate view={view} />}
-        {tab === 'map' && <CampusMap view={view} campus={campus} />}
-        {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} />}
-        {tab === 'squad' && <SquadTab view={view} campus={campus} />}
-        {tab === 'scores' && <Board mine={squad.id} />}
-      </main>
+    <div className={`game ${match.status} on-${tab} ${solving ? 'solving' : ''}`}>
+      <TopBar view={view} />
+      <Alerts view={view} />
+      {tab === 'map' ? (
+        <main className="battlefield">
+          <CampusMap view={view} campus={campus} />
+          {view.me.mustShare && !view.me.sharing && <div className="gate-cover"><LocationGate view={view} /></div>}
+        </main>
+      ) : (
+        <main className="tab-body">
+          {view.me.mustShare && <LocationGate view={view} />}
+          {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} />}
+          {tab === 'squad' && <SquadTab view={view} campus={campus} />}
+          {tab === 'scores' && <div className="stack loose"><h2>Leaderboard</h2><Board mine={squad.id} />{match.config.hunt && <RivalList view={view} campus={campus} />}</div>}
+        </main>
+      )}
       <div className="dock">
         <div className="actions">
-          <Button kind="main" onClick={() => setOverlay('scan')}><Icon name="scan" />Scan</Button>
+          <Vitals view={view} />
+          {match.config.shooter && <Orb name="Badge" label="Show my target badge" icon="badge" small onClick={() => setOverlay('badge')} />}
           <RoleAction view={view} onShoot={() => setOverlay('shoot')} onSquad={() => setTab('squad')} onMissions={() => setTab('missions')} />
-          <Button onClick={() => setOverlay('badge')} aria-label="Show my target badge"><Icon name="badge" /></Button>
+          <Orb name="Scan" icon="scan" big onClick={() => setOverlay('scan')} />
         </div>
         <nav aria-label="Sections">
           {TABS.map((t) => (
             <button key={t.id} type="button" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
-              <Icon name={t.icon} size={22} />{t.name}
+              <Icon name={t.icon} size={26} />{t.name}
               {t.id === 'missions' && openMissions > 0 && <span className="count" aria-label={`${openMissions} open`}>{openMissions}</span>}
             </button>
           ))}
@@ -79,45 +92,78 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
   );
 }
 
+/** A round thumb button. `cooling` runs from 1, just used, to 0, ready. */
+function Orb({ name, label, icon, onClick, disabled, big, small, role, cooling, children }: {
+  name: string; label?: string; icon: IconName; onClick: () => unknown; disabled?: boolean; big?: boolean; small?: boolean; role?: Role; cooling?: number; children?: ReactNode;
+}) {
+  return (
+    <Button className={`orb ${big ? 'big' : small ? 'small-orb' : ''} ${role ? `role-${role}` : ''}`} style={cooling ? { '--cool': `${cooling * 360}deg` } as CSSProperties : undefined} onClick={onClick} disabled={disabled} aria-label={label}>
+      <Icon name={icon} size={big ? 38 : small ? 22 : 28} /><span>{children ?? name}</span>
+    </Button>
+  );
+}
+
+const PULSE_MS = 90_000;
+
 function RoleAction({ view, onShoot, onSquad, onMissions }: { view: PlayerView; onShoot: () => void; onSquad: () => void; onMissions: () => void }) {
-  const { me } = view;
+  const { me, match } = view;
   const now = useMatchNow();
-  if (me.role === SHOOTER) return <Button className={`role-action role-${me.role}`} onClick={onShoot} disabled={view.match.status === 'deploy'}><Icon name="aim" />Aim</Button>;
+  if (match.config.shooter && me.role === SHOOTER) return <Orb name="Aim" icon="aim" role={me.role} onClick={onShoot} disabled={match.status === 'deploy'} />;
   switch (me.role) {
-    case 'gunner': return <Button className="role-action role-gunner" onClick={onSquad}><Icon name="gunner" />Command</Button>;
+    case 'gunner': return <Orb name="Command" icon="gunner" role="gunner" onClick={onSquad} />;
     case 'scout': return (
-      <Button className="role-action role-scout" disabled={me.pulseAt > now || view.match.status === 'deploy'} onClick={() => send({ type: 'pulse' })}>
-        <Icon name="pulse" />{me.pulseAt > now ? <Countdown to={me.pulseAt} /> : view.match.config.hunt ? 'Find QR' : 'Pulse'}
-      </Button>
+      <Orb name={match.config.hunt ? 'Find QR' : 'Pulse'} icon="pulse" role="scout" disabled={me.pulseAt > now || match.status === 'deploy'} cooling={Math.min(1, Math.max(0, me.pulseAt - now) / PULSE_MS)} onClick={() => send({ type: 'pulse' })}>
+        {me.pulseAt > now ? <Countdown to={me.pulseAt} /> : undefined}
+      </Orb>
     );
-    case 'decoder': return <Button className="role-action role-decoder" onClick={onMissions}><Icon name="decoder" />Decode</Button>;
-    case 'medic': return <Button className="role-action role-medic" onClick={onSquad}><Icon name="medic" />Treat</Button>;
+    case 'decoder': return <Orb name="Decode" icon="decoder" role="decoder" onClick={onMissions} />;
+    case 'medic': return <Orb name="Treat" icon="medic" role="medic" onClick={onSquad} />;
   }
 }
 
-function Hud({ view }: { view: PlayerView }) {
+function Vitals({ view }: { view: PlayerView }) {
+  const { me, match } = view;
+  return (
+    <section className={`vitals role-${me.role}`}>
+      <span className="face-crop"><RoleFigure role={me.role} /></span>
+      <div className="grow">
+        <p className="row apart"><b className="role-name">{ROLE_INFO[me.role].name}</b><span>{me.shield > 0 && <Icon name="shield" size={18} label="Shielded" />}<strong className="tabular">{me.hp}</strong></span></p>
+        <Meter value={me.hp} max={match.config.maxHp} label="Health" tone={me.shield > 0 ? 'shielded' : me.hp <= 25 ? 'low' : me.hp <= 50 ? 'mid' : ''} />
+        <p className={`where ${me.presence ? 'in' : ''}`}>{me.presence ? <><strong>{me.presence.label}</strong> <Countdown to={me.presence.until} /></> : 'Not checked in'}</p>
+      </div>
+    </section>
+  );
+}
+
+function TopBar({ view }: { view: PlayerView }) {
+  const { match, squad } = view;
+  const rank = useStore((s) => s.board.find((r) => r.squadId === squad.id)?.rank);
+  const phase = match.status === 'deploy' ? { name: 'Deploy', to: match.liveAt } : match.status === 'finale' ? { name: 'Finale', to: match.endAt } : { name: 'Live', to: match.finaleAt };
+  const { pass } = squad;
+  return (
+    <header className="topbar">
+      <div className="team"><b>{squad.name}</b><span>{rank ? `Rank ${rank}` : 'Unranked'}</span></div>
+      <div className="phase"><span>{phase.name}</span><strong><Countdown to={phase.to} /></strong></div>
+      <div className="score"><strong className="tabular">{squad.score}</strong><span>points</span></div>
+      {pass && (
+        <div className={`pips ${pass.code || pass.scanned ? 'full' : ''}`} role="meter" aria-label="QR codes solved" aria-valuenow={pass.solved} aria-valuemin={0} aria-valuemax={pass.needed}>
+          <span>{pass.scanned ? 'In the final' : pass.code ? 'Pass ready' : 'Pass'}</span>
+          {pass.needed <= 12 ? Array.from({ length: pass.needed }, (_, i) => <i key={i} className={i < pass.solved ? 'on' : ''} />) : <b>{pass.solved} of {pass.needed}</b>}
+        </div>
+      )}
+    </header>
+  );
+}
+
+function Alerts({ view }: { view: PlayerView }) {
   const { match, me, squad, events } = view;
   const now = useMatchNow();
-  const phase = match.status === 'deploy' ? { name: 'Deploy', to: match.liveAt } : match.status === 'finale' ? { name: 'Finale', to: match.endAt } : { name: 'Live', to: match.finaleAt };
-  const running = events.filter((e) => e.kind !== 'broadcast');
   return (
-    <header className={`hud ${match.status}`}>
-      <div className="row apart">
-        <div className="phase"><span>{phase.name}</span><strong><Countdown to={phase.to} /></strong></div>
-        <div className={`who role-${me.role}`}><span className="role-mark"><Icon name={me.role} label={ROLE_INFO[me.role].name} /></span><span><b className="role-name">{ROLE_INFO[me.role].name}</b>{squad.name}<strong className="tabular">{squad.score} pts{squad.pass && !squad.pass.code && ` · QR ${squad.pass.solved}/${squad.pass.needed}`}{squad.pass?.code && ' · Pass'}</strong></span></div>
-      </div>
-      <div className="row vitals">
-        <strong className="tabular">{me.hp}</strong>
-        <Meter value={me.hp} max={match.config.maxHp} label="Health" tone={me.shield > 0 ? 'shielded' : me.hp <= 25 ? 'low' : me.hp <= 50 ? 'mid' : ''} />
-        {me.shield > 0 && <Icon name="shield" label="Shielded" />}
-      </div>
-      <p className={`where ${me.presence ? 'in' : ''}`}>
-        {me.presence ? <>At <strong>{me.presence.label}</strong><span>check-in lasts <Countdown to={me.presence.until} /></span></> : <>Not checked in<span>scan a station</span></>}
-      </p>
-      {squad.order && now < squad.order.at + ORDER_SHOWN_MS && <p className="alert-line order-line"><Icon name="gunner" size={18} />{squad.order.by}: {squad.order.text}</p>}
-      {me.zoneHitAt !== null && <p className="alert-line zone-line" role="alert"><Icon name="warning" size={18} />Outside the zone. You lose {match.config.zoneDamage} HP in <Countdown to={me.zoneHitAt} />. Walk to an open zone and scan there.</p>}
-      {match.nextRing?.warned && <p className="alert-line"><Icon name="warning" size={18} />Zone shrinks in <Countdown to={match.nextRing.at} />. The map shows what closes.</p>}
-      {running.map((e) => <p key={e.id} className="alert-line event-line">{WORLD_EVENT_INFO[e.kind].name}: {e.text} <Countdown to={e.until} /></p>)}
-    </header>
+    <div className="alerts">
+      {me.zoneHitAt !== null && <p className="alert-line zone-line" role="alert"><Icon name="warning" size={26} /><span><strong>Outside the zone</strong> −{match.config.zoneDamage} HP in <Countdown to={me.zoneHitAt} />. Walk to an open zone and scan there.</span></p>}
+      {match.nextRing?.warned && <p className="alert-line ring-line"><Icon name="warning" size={20} />Zone shrinks in <Countdown to={match.nextRing.at} /></p>}
+      {squad.order && now < squad.order.at + ORDER_SHOWN_MS && <p className="alert-line order-line"><Icon name="gunner" size={20} />{squad.order.by}: {squad.order.text}</p>}
+      {events.filter((e) => e.kind !== 'broadcast').map((e) => <p key={e.id} className="alert-line event-line"><strong>{WORLD_EVENT_INFO[e.kind].name}</strong> {e.text} <Countdown to={e.until} /></p>)}
+    </div>
   );
 }

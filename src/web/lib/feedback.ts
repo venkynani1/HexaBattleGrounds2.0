@@ -37,9 +37,13 @@ const SOUNDS = {
   reload: () => { tone(420, 380, 0.05, 'square', 0.1); tone(560, 620, 0.07, 'square', 0.1, 0.22); },
   hurt: () => tone(200, 70, 0.32, 'sawtooth', 0.25),
   good: () => { tone(523, 523, 0.1, 'triangle', 0.25); tone(784, 784, 0.18, 'triangle', 0.25, 0.1); },
+  tap: () => tone(660, 760, 0.04, 'triangle', 0.12),
+  beat: () => tone(330, 180, 0.16, 'sine', 0.4),
+  win: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i === 3 ? 0.4 : 0.1, 'square', 0.13, i * 0.09)); },
+  fail: () => { tone(300, 120, 0.25, 'sawtooth', 0.2); tone(150, 60, 0.35, 'square', 0.14, 0.12); },
   alert: () => { for (let i = 0; i < 3; i++) tone(740, 740, 0.14, 'square', 0.14, i * 0.22); },
 };
-const BUZZ: Partial<Record<keyof typeof SOUNDS, number | number[]>> = { fire: 25, hit: [20, 30, 40], hurt: [80, 40, 80], good: 30, alert: [120, 80, 120, 80, 120] };
+const BUZZ: Partial<Record<keyof typeof SOUNDS, number | number[]>> = { fire: 25, hit: [20, 30, 40], hurt: [80, 40, 80], good: 30, tap: 8, beat: 60, win: [40, 40, 40, 40, 120], fail: [120, 60, 120], alert: [120, 80, 120, 80, 120] };
 
 export function feedback(kind: keyof typeof SOUNDS): void {
   // iPhones have no web vibration, so the sound and the screen always carry the message too.

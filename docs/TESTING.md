@@ -6,13 +6,14 @@ Checked on 22 and 23 December 2026, on one Linux machine.
 
 | Check | Result |
 | --- | --- |
-| Rules, puzzles, scoring, views, permissions, server and database | 140 tests pass. The server tests also pass on PostgreSQL 16. |
+| Rules, puzzles, scoring, views, permissions, server and database | 150 tests pass. The server tests also pass on PostgreSQL 16. |
 | Two servers sharing one match: roles, squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
-| Browser: one host and eight phones play a whole match | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
+| Browser: four phones play all eight kinds of challenge with real taps | Passes in Chromium |
+| Browser: one host and eight phones play a whole match, with the camera shooter switched on | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
 | Browser: the live location game with six phones: location refused and excused, rivals moving, a clue, a pass scanned by the host's camera, a final for one squad | Passes in Chromium with made-up positions |
 | Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
-| 100 simulated players for 60 seconds, built-in database, live location on | 2,982 actions, 99% answered within 23 ms, no drops or failed saves, all 100 on every phone's map, about 20 MB per phone and hour |
-| The same 100 players over two servers, each phone reconnecting every 15 seconds | 2,128 actions, 99% answered within 53 ms, 300 reconnections, none dropped |
+| 35 squads (140 simulated players) for a minute, over two servers sharing PostgreSQL, 45 stations | 7,180 actions, 99% answered within 118 ms, no drops or failed saves, all 140 on every phone's map, about 30 MB per phone and hour |
+| The same, each phone reconnecting every 30 seconds | 7,618 actions, 99% answered within 162 ms, 280 reconnections. 5 actions were cut off by a reconnection. The app repeats those by itself; the simulated players do not. |
 | Server killed and restarted | A finished match was intact. A separate test resumes a running match after a normal stop. |
 
 The simulated players ran on the same machine as the server. This says the server is fast enough. It says nothing about Wi-Fi.
@@ -22,7 +23,8 @@ The simulated players ran on the same machine as the server. This says the serve
 - Real Android phones and iPhones, their cameras, and Safari.
 - Real positions: how exact phones are around your buildings, and the zone and map with people walking.
 - Taking the squad selfie with a real phone camera, and what LinkedIn does with the shared post and pictures.
-- Badge and poster scanning distance, in real light and while people move.
+- More than 140 players, and more than 8 on the live server.
+- Poster scanning distance, in real light and while people move.
 - Campus Wi-Fi or mobile data, and movement between access points.
 - A full match on the live server, and the Docker image.
 - Battery use over a full match, and the game on a real campus.
@@ -35,7 +37,7 @@ Use at least two Android phones and two iPhones, one of them old, over the real 
 | --- | --- |
 | Join by QR, then lock and unlock the phone | It comes back to the same place within ten seconds |
 | Scan each poster | It reads within three seconds from about an arm's length |
-| Aim at a printed badge and at a phone badge | Note the farthest distance that locks. Print larger or change the rules if it is too short. |
+| Play each kind of challenge with four people | Everyone understands their part without help. Note how long each takes. |
 | Walk between buildings | The game reconnects by itself |
 | Turn mobile data off and on during a mission | Nothing is lost or counted twice |
 | Emergency stop | Every screen turns red within two seconds |
@@ -57,7 +59,7 @@ npm run check
 npm run test:e2e
 TEST_DATABASE_URL=postgres://… npx vitest run tests/integration
 TEST_SHARED=1 npx vitest run tests/integration/server.test.ts   # as on Vercel
-HOST_PASSWORD=… npm run simulate -- --url https://… --squads 25 --seconds 60
+HOST_PASSWORD=… npm run simulate -- --url https://… --squads 35 --seconds 60
 ```
 
 Use an empty database for tests. **The simulation replaces the campus with the sample and clears the lobby**, so never run it on a server that holds

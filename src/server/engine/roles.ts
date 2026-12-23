@@ -32,10 +32,11 @@ export function giveOrder(e: Engine, p: Player, squad: Squad, order: Order): unk
 interface Hinted { puzzle: Puzzle | null; hint?: string; hints?: number }
 
 export function hintsLeft(m: Hinted): number {
+  const written = m.puzzle?.hints;
   const answer = normalise(m.puzzle?.answers[0] ?? '');
   // Matches saved by the first version kept only the text of the hint.
   const used = m.hints ?? (m.hint ? 1 : 0);
-  return Math.max(0, Math.min(MAX_HINTS, [...answer].length - 1) - used);
+  return Math.max(0, Math.min(MAX_HINTS, written ? written.length : [...answer].length - 1) - used);
 }
 
 function hintTarget(squad: Squad, missionId?: string): Hinted {
@@ -54,15 +55,14 @@ function hintTarget(squad: Squad, missionId?: string): Hinted {
   return m;
 }
 
-/** Shows one more character of the answer in its place. */
+/** Shows the next hint: one written with the puzzle, or for the Game Master's own questions one more letter. */
 export function revealHint(squad: Squad, missionId?: string): string {
   const m = hintTarget(squad, missionId);
   must(hintsLeft(m) > 0, 'no_hint', 'There are no more hints for this one');
-  const letters = [...normalise(m.puzzle!.answers[0]!)];
   m.hints = (m.hints ?? (m.hint ? 1 : 0)) + 1;
-  // In an encrypted word the squad already holds the first letter, so its hints start with the second.
-  const from = m.puzzle!.parts.decoder?.startsWith('Intercepted') ? 1 : 0;
-  m.hint = `The answer looks like this: ${letters.map((c, i) => (i >= from && i < from + m.hints! ? c : '_')).join(' ')}`;
+  const { hints, answers } = m.puzzle!;
+  m.hint = hints ? hints.slice(0, m.hints).join(' ')
+    : `The answer looks like this: ${[...normalise(answers[0]!)].map((c, i) => (i < m.hints! ? c : '_')).join(' ')}`;
   return m.hint;
 }
 

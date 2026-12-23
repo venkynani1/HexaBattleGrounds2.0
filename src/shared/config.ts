@@ -28,6 +28,13 @@ export const GameConfigSchema = z
     /** Time to gather at the Core and have passes scanned before the final challenge starts for everyone at once. */
     gatherSec: int(0, 900, 180),
 
+    /** The Boss can shoot target badges with the camera. Off: health is lost only outside the zone and in failed challenges. */
+    shooter: z.boolean().default(false),
+
+    /** Health lost by the whole squad when a challenge fails, and by the person who enters a wrong answer. */
+    failDamage: int(0, 100, 20),
+    wrongDamage: int(0, 50, 5),
+
     maxHp: int(50, 200, 100),
     ammo: int(1, 30, 8),
     reloadSec: int(1, 15, 4),

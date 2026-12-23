@@ -55,7 +55,7 @@ export function ClueList({ view }: { view: PlayerView }) {
   const { clues, marked } = view.squad;
   if (clues.length === 0) return null;
   return (
-    <section className="stack">
+    <section className="clue-strip">
       <h3>Clues</h3>
       <ul className="targets">
         {clues.map((c) => (

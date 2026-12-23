@@ -29,12 +29,11 @@ export function Lobby({ view }: { view: PlayerView }) {
   };
 
   return (
-    <main className="page">
-      <header className="stack">
+    <main className="page lobby">
+      <header className="stack tight">
         <p className="soft">{match.campusName}{match.config.practice && '. Practice match'}</p>
         <p className="squad-number">{squadNumber(squad.number)}</p>
         <h1>{squad.name}</h1>
-        {match.sampleCampus && <p className="banner">This is the built-in sample campus, not a real place.</p>}
       </header>
 
       <Formation members={squad.members} me={me.id} onSwitch={(role) => send({ type: 'role', role })} />
@@ -54,17 +53,18 @@ export function Lobby({ view }: { view: PlayerView }) {
         </section>
       )}
 
-      {match.config.badgeMode !== 'live' && (
+      {match.config.shooter && match.config.badgeMode !== 'live' && (
         <section className="row apart wrap">
           <div className="grow"><h3>Target badge</h3><p className="small soft">{me.badgeNumber ? `You wear badge ${me.badgeNumber}.` : 'If you were given a printed badge, link it to your name.'}</p></div>
           {!me.badgeNumber && <Button onClick={() => setScanning(true)}><Icon name="scan" />Link badge</Button>}
         </section>
       )}
 
-      <div className="stack">
+      {match.sampleCampus && <p className="banner">This is the built-in sample campus, not a real place.</p>}
+      <Button kind="quiet" onClick={() => setLeaving(true)}>Leave squad</Button>
+      <div className="ready-bar">
+        <p className="small">{board.length} {board.length === 1 ? 'squad' : 'squads'} in the lobby. The Game Master starts the match.</p>
         <Button kind={me.ready ? 'quiet' : 'main'} disabled={!me.ready && me.mustShare && !me.sharing} onClick={() => send({ type: 'ready', ready: !me.ready })}>{me.ready ? 'I’m not ready' : me.mustShare && !me.sharing ? 'Turn on location first' : 'I’m ready'}</Button>
-        <p className="small soft centre-text">{board.length} {board.length === 1 ? 'squad' : 'squads'} in the lobby. The Game Master starts the match.</p>
-        <Button kind="quiet" onClick={() => setLeaving(true)}>Leave squad</Button>
       </div>
 
       {scanning && (

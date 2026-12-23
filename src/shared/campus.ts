@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MISSION_TYPES } from './constants.ts';
+import { MISSION_TYPES, RETIRED_TYPES } from './constants.ts';
 
 const id = z.string().regex(/^[a-z0-9-]{3,40}$/);
 const label = (max: number) => z.string().trim().min(1).max(max);
@@ -69,12 +69,12 @@ export type Building = z.infer<typeof BuildingSchema>;
 export const MissionSchema = z.object({
   id,
   checkpointId: id,
-  type: z.enum(MISSION_TYPES),
+  type: z.preprocess((t) => (typeof t === 'string' ? (RETIRED_TYPES[t] ?? t) : t), z.enum(MISSION_TYPES)),
   title: label(60),
   brief: z.string().trim().max(300),
   points: z.number().int().min(0).max(1000),
   minPresent: z.number().int().min(1).max(4),
-  /** 0 means no limit. */
+  /** 0 means the challenge's own limit. */
   timeLimitSec: z.number().int().min(0).max(1800),
   difficulty: z.number().int().min(1).max(3),
   enabled: z.boolean(),

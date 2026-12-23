@@ -9,7 +9,7 @@
 
 ## Choices
 
-**One Node process owns the match, where that is possible.** A match has at most 100 players, so one process holds it in memory and applies commands
+**One Node process owns the match, where that is possible.** A match has at most 160 players, so one process holds it in memory and applies commands
 one at a time. That removes races: two squads claiming the last supply drop are simply handled in order. `MatchService` does this on a laptop or on
 any always-on server.
 

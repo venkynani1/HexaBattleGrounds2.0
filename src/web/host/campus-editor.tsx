@@ -185,7 +185,7 @@ function Canvas({ campus, floor, tool, picked, onPick, onDone }: { campus: Campu
     <FloorMap
       floor={shown} zoneClass={(z) => `${z.kind === 'restricted' ? 'restricted' : z.core ? 'core' : ''} ${picked?.id === z.id ? 'picked' : ''}`}
       zoneNote={(z) => [z.kind === 'restricted' && 'No entry', z.spawn && 'Spawn', z.core && 'Core', z.closesAtRing > 0 && `Closes ${z.closesAtRing}`].filter(Boolean).join(' · ')}
-      stations={stations.map((s) => ({ id: s.id, label: `${numbers.get(s.id)} · ${s.label}`, open: s.enabled, kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
+      stations={stations.map((s) => ({ id: s.id, label: `${numbers.get(s.id)} · ${s.label}`, short: String(numbers.get(s.id)), open: s.enabled, kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
       onZone={tool === 'select' ? (id) => onPick({ kind: 'zone', id }) : undefined}
       svgProps={{ ref: svg, onPointerDown: down, onPointerMove: move, onPointerUp: up, className: `editing ${tool}` }}
     >

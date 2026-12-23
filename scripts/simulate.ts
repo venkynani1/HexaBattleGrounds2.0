@@ -1,5 +1,5 @@
 /*
- * Plays a match with up to 100 bots over real sockets, against a running server, and reports how the server coped.
+ * Plays a match with up to 160 bots over real sockets, against a running server, and reports how the server coped.
  *
  *   HOST_PASSWORD=... npm run simulate -- --url http://localhost:3000 --squads 25 --seconds 60
  *
@@ -12,6 +12,7 @@ import { practiceConfig } from '../src/shared/config.ts';
 import { ROLES } from '../src/shared/constants.ts';
 import type { Role } from '../src/shared/constants.ts';
 import type { Ack, FireResult, MatchResults, PlayerCommand, PlayerView } from '../src/shared/protocol.ts';
+import { solve } from './solve.ts';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import type { Campus } from '../src/shared/campus.ts';
@@ -20,7 +21,7 @@ const { values } = parseArgs({ options: { url: { type: 'string', default: 'http:
 /** Several addresses, separated by commas, spread the bots over servers that share one match. */
 const urls = values.url.split(',');
 const url = urls[0]!;
-const squads = Math.min(25, Number(values.squads));
+const squads = Math.min(40, Number(values.squads));
 const seconds = Number(values.seconds);
 const keepCampus = values['keep-campus'];
 const password = process.env.HOST_PASSWORD;
@@ -82,33 +83,6 @@ class Bot {
   }
 }
 
-/** Reads the clues the four bots were given and works out the answer, as people would by talking. */
-function solve(squad: Bot[], from: (b: Bot) => { shared: string; parts: { role: Role; text: string }[] } | null | undefined): string | null {
-  const clues: Partial<Record<Role, string>> = {};
-  let shared = '';
-  for (const b of squad) { const m = from(b); if (!m) continue; shared = m.shared; for (const p of m.parts) clues[p.role] = p.text; }
-  if (ROLES.some((r) => !clues[r])) return null;
-  const all = ROLES.map((r) => clues[r]!);
-  if (shared.startsWith('Enter the four digits')) {
-    const value: Record<string, number> = {};
-    for (let i = 0; i < 4; i++) for (const t of all) {
-      const sum = /^(.) = (\d+)(?: \+ (\d+))?/.exec(t);
-      const same = /^(.) equals (.)/.exec(t);
-      const gap = /^(.) is (\d+) (more|less) than (.)/.exec(t);
-      if (sum) value[sum[1]!] = Number(sum[2]) + Number(sum[3] ?? 0);
-      if (same && value[same[2]!] !== undefined) value[same[1]!] = value[same[2]!]!;
-      if (gap && value[gap[4]!] !== undefined) value[gap[1]!] = value[gap[4]!]! + Number(gap[2]) * (gap[3] === 'more' ? 1 : -1);
-    }
-    return shared.split(': ')[1]!.split(' ').map((g) => value[g]).join('');
-  }
-  if (shared.startsWith('Recover')) {
-    const by = Number(/back by (\d+)/.exec(clues.scout!)?.[1] ?? 0);
-    const plain = [...clues.decoder!.split(': ')[1]!].map((c) => String.fromCharCode(((c.charCodeAt(0) - 65 - by + 26) % 26) + 65));
-    return (clues.medic!.includes('backwards') ? plain.toReversed() : plain).join('');
-  }
-  return null;
-}
-
 /** The sample garden, laid out near a made-up point so that bots can wander over it. */
 const HOME = { lat: 12.8, lng: 80.2 };
 const METRE = 1 / 111_195;
@@ -136,26 +110,30 @@ async function play(squad: Bot[], codes: Record<string, string>): Promise<void> 
     if (status === 'deploy') { await wait(1_500); continue; }
     await wait(300);
     if (status === 'finale') {
-      const answer = solve(squad, (b) => b.view.core);
+      const answer = solve(squad.map((b) => b.view.core));
       if (answer) await (by.scout.view.core?.stage === 'decode' ? by.gunner : by.decoder).send({ type: 'core.submit', answer });
       await wait(400);
       if (by.scout.view.core?.stage === 'sync') await Promise.all(squad.map((b) => b.send({ type: 'core.sync' })));
     } else {
-      const m = by.decoder.view.missions.find((x) => x.status === 'available' && (x.type === 'vault' || x.type === 'cipher'));
+      const m = by.decoder.view.missions.find((x) => x.status === 'available' && x.type !== 'relay' && x.type !== 'question');
       if (m && (await by.scout.send({ type: 'mission.start', missionId: m.id }))) {
-        await wait(400);
-        const answer = solve(squad, (b) => b.view.missions.find((x) => x.id === m.id));
-        if (answer) await by.decoder.send({ type: 'mission.submit', missionId: m.id, answer });
+        const seen = () => squad.map((b) => b.view.missions.find((x) => x.id === m.id && x.status === 'active'));
+        // The code breaker takes several tries. Everything else is solved in one.
+        for (let i = 0; i < 8 && running; i++) {
+          await wait(i ? 3_200 : 400);
+          const answer = solve(seen());
+          if (!answer || (await by.decoder.send<{ correct?: boolean }>({ type: 'mission.submit', missionId: m.id, answer }))?.correct) break;
+        }
       }
     }
     await by.scout.send({ type: 'pulse' });
-    for (let shot = 0; shot < 3 && running; shot++) {
+    for (let shot = 0; by.gunner.view.match.config.shooter && shot < 3 && running; shot++) {
       const rivals = bots.filter((b) => b.squad !== squad && b.view.me.hp > 0 && b.view.me.presence?.stationId === by.gunner.view.me.presence?.stationId);
       const badge = rivals.length ? (await pick(rivals).send<{ token: string }>({ type: 'badge' }))?.token : undefined;
       await by.gunner.send<FireResult>({ type: 'fire', badge });
       await wait(2_050);
     }
-    if (by.gunner.view.me.ammo < 3) await by.gunner.send({ type: 'reload' });
+    if (by.gunner.view.match.config.shooter && by.gunner.view.me.ammo < 3) await by.gunner.send({ type: 'reload' });
     const hurt = by.medic.view.squad.members.find((x) => x.hp < 100 && x.here);
     if (hurt) await by.medic.send({ type: hurt.hp === 0 ? 'revive' : 'heal', targetId: hurt.id });
   }

@@ -349,6 +349,7 @@ export class Engine {
 
   /** Changes nothing, so it can be answered without saving. */
   liveBadge(p: Player): { token: string; expiresInMs: number } {
+    must(this.state.config.shooter, 'no_shooter', 'There are no target badges in this match');
     must(this.state.config.badgeMode !== 'printed', 'printed_only', 'This match uses printed badges');
     return signLiveBadge(this.state.secret, p.id, this.clock, this.state.config.badgeRotationSec * 1000);
   }
@@ -422,6 +423,7 @@ export class Engine {
   }
 
   private bindBadge(p: Player, text: string): unknown {
+    must(this.state.config.shooter, 'no_shooter', 'There are no target badges in this match');
     must(this.state.config.badgeMode !== 'live', 'live_only', 'This match does not use printed badges');
     const code = stripPrefix(text, TAG_PREFIX);
     const number = this.content.badgeTags[code];
@@ -660,9 +662,13 @@ export class Engine {
 /** Fills in what a match saved by an earlier version does not have yet. Everything it does have is kept. */
 function upgrade(state: MatchState): MatchState {
   const { config } = state;
-  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined) state.config = GameConfigSchema.parse(config);
+  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined) state.config = GameConfigSchema.parse(config);
   let last = Math.max(0, ...Object.values(state.squads).map((q) => q.number ?? 0));
   for (const squad of Object.values(state.squads)) squad.number ??= (last += 1);
+  // Puzzles from before the boards cannot be drawn or checked any more. The squad simply starts that mission again.
+  for (const squad of Object.values(state.squads)) {
+    for (const [id, m] of Object.entries(squad.missions)) if (m.puzzle && 'roleAnswers' in m.puzzle) delete squad.missions[id];
+  }
   return state;
 }
 

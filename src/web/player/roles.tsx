@@ -10,14 +10,21 @@ export function RoleCard({ role, chosen, taken, onChoose }: { role: Role; chosen
     <label className={`role-card role-${role}`}>
       <input type="radio" name="role" value={role} checked={chosen} disabled={taken} onChange={onChoose} />
       <span className="card-art"><RoleFigure role={role} /><RoleBadge role={role} size={44} /></span>
-      <span className="card-text">
-        <span className="row apart"><span className="small soft">{info.category}</span><span className="card-state">{taken ? 'Taken' : chosen ? 'Yours' : 'Available'}</span></span>
-        <strong>{info.name}</strong>
-        <span className="card-line">{info.line}</span>
-        <span className="card-duties">{info.duties.map((d) => <span key={d}>{d}</span>)}</span>
-        <span className="card-abilities">{info.abilities.map((a) => <span key={a}>{a}</span>)}</span>
-      </span>
+      <span className="card-state">{taken ? 'Taken' : chosen ? 'Yours' : 'Free'}</span>
+      <span className="card-text"><strong>{info.name}</strong><span className="small">{info.category}</span></span>
     </label>
+  );
+}
+
+/** What the chosen role is for, shown under the four cards. */
+export function RoleBrief({ role }: { role: Role }) {
+  const info = ROLE_INFO[role];
+  return (
+    <section className={`role-brief role-${role}`} aria-live="polite">
+      <p className="card-line">{info.line}</p>
+      <ul className="card-duties">{info.duties.map((d) => <li key={d}>{d}</li>)}</ul>
+      <p className="card-abilities">{info.abilities.map((a) => <span key={a}>{a}</span>)}</p>
+    </section>
   );
 }
 

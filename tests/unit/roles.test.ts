@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROLE_INFO, ROLES, SHOOTER } from '../../src/shared/constants.ts';
+import { ROLE_INFO, ROLES } from '../../src/shared/constants.ts';
 import type { Role } from '../../src/shared/constants.ts';
 import type { PlayerCommand } from '../../src/shared/protocol.ts';
 import { Engine } from '../../src/server/engine/engine.ts';
@@ -14,14 +14,12 @@ function live() {
   w.startLive();
   const squad = w.engine.state.squads[a.id]!;
   const all = (station: string) => { for (const r of ROLES) w.scan(a[r], station); };
-  const answer = (id: string) => squad.missions[id]!.puzzle!.answers[0]!;
-  return { w, a, b, squad, all, answer };
+  return { w, a, b, squad, all };
 }
 
 describe('the four roles', () => {
   it('have their official names, over ids that stored matches already use', () => {
     expect(ROLES.map((r) => [r, ROLE_INFO[r].name])).toEqual([['gunner', 'The Boss'], ['scout', 'The Stalker'], ['decoder', 'The Hacker'], ['medic', 'The Clutch']]);
-    expect(ROLE_INFO[SHOOTER].abilities).toContain('Camera shooter');
   });
 
   it('are unique within a squad: joining, switching and being moved cannot double one up', () => {
@@ -66,19 +64,19 @@ describe('the four roles', () => {
 
 describe('The Boss', () => {
   it('buys up to two hints with squad points, and never the whole answer', () => {
-    const { w, a, squad, all, answer } = live();
+    const { w, a, squad, all } = live();
     all('s-atrium');
-    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-vault' });
+    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
     squad.score = 65;
-    const buy = () => w.do<Note>(a.gunner, { type: 'hint', missionId: 'm-atrium-vault' });
-    const right = answer('m-atrium-vault');
-    expect(buy().note).toContain(`${right[0]} _ _ _`);
+    const buy = () => w.do<Note>(a.gunner, { type: 'hint', missionId: 'm-atrium-code' });
+    const [first, second] = squad.missions['m-atrium-code']!.puzzle!.hints!;
+    expect(buy().note).toContain(first);
     expect(squad.score).toBe(35);
-    expect(buy().note).toContain(`${right[0]} ${right[1]} _ _`);
+    expect(buy().note).toContain(second);
     squad.score = 500;
     expect(errorCode(buy)).toBe('no_hint');
     expect(squad.score).toBe(500);
-    expect(w.view(a.medic).missions.find((m) => m.id === 'm-atrium-vault')).toMatchObject({ hintsLeft: 0, hint: expect.stringContaining('_ _') as string });
+    expect(w.view(a.medic).missions.find((m) => m.id === 'm-atrium-code')).toMatchObject({ hintsLeft: 0, hint: `${first} ${second}` });
   });
 
   it('cannot spend points the squad does not have, or pay when nothing is open', () => {
@@ -86,7 +84,7 @@ describe('The Boss', () => {
     all('s-atrium');
     squad.score = 100;
     expect(errorCode(() => w.do(a.gunner, { type: 'hint' }))).toBe('no_mission');
-    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-vault' });
+    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
     squad.score = 29;
     expect(errorCode(() => w.do(a.gunner, { type: 'hint' }))).toBe('low_score');
     expect(squad.score).toBe(29);
@@ -126,8 +124,8 @@ describe('The Hacker', () => {
     const { w, a, all } = live();
     all('s-atrium');
     expect(errorCode(() => w.do(a.decoder, { type: 'override' }))).toBe('no_lock');
-    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-vault' });
-    const guess = () => w.do(a.gunner, { type: 'mission.submit', missionId: 'm-atrium-vault', answer: '0000' });
+    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
+    const guess = () => w.do(a.decoder, { type: 'mission.submit', missionId: 'm-atrium-code', answer: '1111' });
     guess();
     expect(errorCode(guess)).toBe('locked');
     w.do(a.decoder, { type: 'override' });

@@ -175,7 +175,7 @@ function LiveMap({ view }: { view: HostView }) {
         floor={floor}
         zoneClass={(z) => (z.kind === 'restricted' ? 'restricted' : view.zones[z.id]?.open === false ? 'closed' : view.match.nextRing?.warned && view.zones[z.id]?.closesAt === view.match.nextRing.at ? 'soon' : z.core ? 'core' : '')}
         zoneNote={(z) => (z.kind === 'restricted' ? 'No entry' : `${view.stations.filter((s) => s.zoneId === z.id).reduce((a, s) => a + s.players, 0)} players`)}
-        stations={campus.checkpoints.filter((c) => floor.zones.some((z) => z.id === c.zoneId)).map((c) => ({ id: c.id, label: `${hunt ? `${numbers.get(c.id)} · ` : ''}${c.label} (${states.get(c.id)?.players ?? 0})`, position: c.position, open: states.get(c.id)?.open ?? false, kind: picked === c.id ? 'selected' : 'plain', drop: view.drops.some((d) => d.label === c.label) }))}
+        stations={campus.checkpoints.filter((c) => floor.zones.some((z) => z.id === c.zoneId)).map((c) => ({ id: c.id, label: `${hunt ? `${numbers.get(c.id)} · ` : ''}${c.label} (${states.get(c.id)?.players ?? 0})`, short: `${numbers.get(c.id)} (${states.get(c.id)?.players ?? 0})`, position: c.position, open: states.get(c.id)?.open ?? false, kind: picked === c.id ? 'selected' : 'plain', drop: view.drops.some((d) => d.label === c.label) }))}
         onStation={setPicked}
       >
         {hunt && <><ZoneCircle floor={floor} circle={view.circle} soon={view.match.nextRing?.warned ?? false} /><People floor={floor} people={markers} now={now} /></>}

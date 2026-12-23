@@ -85,7 +85,7 @@ function PlayerSheet({ p, view, onClose }: { p: HostPlayerView; view: HostView; 
         <Button disabled={squadId === p.squadId && role === p.role} onClick={() => command({ type: 'movePlayer', playerId: p.id, squadId, role })}>Move</Button>
       </div>
       <div className="row wrap">
-        {view.match.status !== 'lobby' && <Button onClick={() => command({ type: 'restorePlayer', playerId: p.id })}>Restore health and ammo</Button>}
+        {view.match.status !== 'lobby' && <Button onClick={() => command({ type: 'restorePlayer', playerId: p.id })}>{view.match.config.shooter ? 'Restore health and ammo' : 'Restore health'}</Button>}
         {p.badgeNumber && <Button onClick={() => command({ type: 'releaseBadge', playerId: p.id })}>Unlink badge {p.badgeNumber}</Button>}
         {removing ? <Button kind="danger" onClick={async () => { if (await command({ type: 'kick', playerId: p.id })) onClose(); }}>Yes, remove {p.name}</Button> : <Button kind="quiet" onClick={() => setRemoving(true)}>Remove from match</Button>}
       </div>

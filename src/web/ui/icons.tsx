@@ -20,6 +20,8 @@ const PATHS = {
   back: <path d="M12 2 2 12l10 10 2.300-2.300L8.200 13.600H22v-3.200H8.200l6.100-6.100z" />,
   sound: <path d="M2 8h5l6-5v18l-6-5H2zM16 7.500c2.500 1.500 2.500 7.500 0 9M18.500 4c5 3 5 13 0 16" stroke="currentColor" strokeWidth="2" />,
   muted: <path d="M2 8h5l6-5v18l-6-5H2zM16 9l6 6M22 9l-6 6" stroke="currentColor" strokeWidth="2.400" />,
+  clock: <path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22Zm0 3a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM10.500 6.500h3v5l3.500 3.500-2 2-4.500-4.500z" fillRule="evenodd" />,
+  locate: <path d="M12 0v5M12 19v5M0 12h5M19 12h5M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z" fill="none" stroke="currentColor" strokeWidth="2.600" />,
   warning: <path d="M12 1 24 22H0zM10.500 8v7h3V8zM10.500 16.500v3h3v-3z" fillRule="evenodd" />,
   torch: <path d="M6 2h12v4l-3 4v12H9V10L6 6zM11 12h2v3h-2z" fillRule="evenodd" />,
   lock: <path d="M6 10V7a6 6 0 0 1 12 0v3h2v12H4V10zm3 0h6V7a3 3 0 0 0-6 0z" fillRule="evenodd" />,

@@ -14,6 +14,7 @@ const GONE: Record<string, string> = {
   signed_out: 'That session has ended. Join again.',
 };
 
+export interface Splash { id: number; title: string; text: string; tone: 'good' | 'bad' | 'info' | 'zone' }
 export interface Toast { id: number; text: string; tone: Notice['tone'] }
 
 interface Store {
@@ -28,6 +29,8 @@ interface Store {
   log: Notice[];
   goodbye: string;
   hurtAt: number;
+  /** The big announcement over the whole screen. */
+  splash: Splash | null;
   signIn(token: string): void;
   signOut(reason: string): void;
   toast(text: string, tone?: Notice['tone']): void;
@@ -48,7 +51,7 @@ function initialToken(): string | null {
 }
 
 export const useStore = create<Store>((set) => ({
-  token: null, online: false, view: null, campus: null, board: [], people: {}, toasts: [], log: [], goodbye: '', hurtAt: 0,
+  token: null, online: false, view: null, campus: null, board: [], people: {}, toasts: [], log: [], goodbye: '', hurtAt: 0, splash: null,
   signIn(token) {
     localStorage.setItem(TOKEN_KEY, token);
     set({ token, goodbye: '' });
@@ -66,6 +69,13 @@ export const useStore = create<Store>((set) => ({
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), tone === 'bad' || tone === 'warn' ? 7_000 : 4_500);
   },
 }));
+
+/** The moments worth the whole screen. The notice itself is the small print under the title. */
+const SPLASH: Partial<Record<string, { title: string; tone: Splash['tone'] }>> = {
+  live: { title: 'Go!', tone: 'info' }, 'mission.done': { title: 'Cracked!', tone: 'good' }, 'mission.failed': { title: 'Failed', tone: 'bad' },
+  pass: { title: 'Pass earned', tone: 'good' }, 'pass.scanned': { title: 'You’re in', tone: 'good' }, ring: { title: 'Zone closed', tone: 'zone' },
+  finale: { title: 'Final zone', tone: 'zone' }, challenge: { title: 'Final challenge', tone: 'bad' }, 'core.captured': { title: 'Core captured', tone: 'good' },
+};
 
 /** Routine news goes to the log only. */
 const QUIET = new Set(['join', 'scan', 'order', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
@@ -95,9 +105,15 @@ function connect(token: string): void {
   }));
   s.on('notice', (notice: Notice) => {
     set((old) => ({ log: [notice, ...old.log].slice(0, 60) }));
-    if (notice.kind === 'hit' || notice.kind === 'down') { set({ hurtAt: Date.now() }); feedback('hurt'); }
+    if (notice.kind === 'hit' || notice.kind === 'hurt' || notice.kind === 'down') { set({ hurtAt: Date.now() }); feedback('hurt'); }
     else if (LOUD.has(notice.kind)) feedback('alert');
-    if (!QUIET.has(notice.kind)) get().toast(notice.text, notice.tone);
+    const big = SPLASH[notice.kind];
+    if (big) {
+      const id = ++toastId;
+      // A splash is newer than any toast still showing, and the two would overlap.
+      set({ toasts: [], splash: { id, ...big, text: notice.text } });
+      setTimeout(() => set((s) => (s.splash?.id === id ? { splash: null } : {})), 3_200);
+    } else if (!QUIET.has(notice.kind)) get().toast(notice.text, notice.tone);
   });
   s.on('closed', (reason: string) => get().signOut(reason));
 }

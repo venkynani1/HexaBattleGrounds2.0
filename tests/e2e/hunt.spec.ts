@@ -4,6 +4,7 @@ import type { Campus } from '../../src/shared/campus.ts';
 import { ROLES } from '../../src/shared/constants.ts';
 import type { Role } from '../../src/shared/constants.ts';
 import { fakeCamera, pointAt } from './camera.ts';
+import { crack, listen } from './play.ts';
 
 const SHOTS = process.env.E2E_SHOTS;
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -22,6 +23,7 @@ async function phone(browser: Browser, who: string, location: boolean): Promise<
   const context = await browser.newContext({ ...device, permissions: location ? ['camera', 'geolocation'] : ['camera'], geolocation: spot(400, 480) });
   const page = await context.newPage();
   watch(page, who);
+  listen(page);
   await fakeCamera(page);
   return page;
 }
@@ -113,7 +115,7 @@ test('two squads play the live location game up to the final challenge', async (
     await host.getByRole('button', { name: 'Go live now' }).click();
     await host.getByRole('button', { name: 'Go live', exact: true }).click();
     await expect(owls.scout.locator('.phase')).toContainText('Live');
-    const garden = owls.scout.locator('.plates button', { hasText: 'Courtyard' });
+    const garden = owls.scout.getByRole('group', { name: 'Building' }).getByRole('button', { name: /Courtyard/ });
     await expect(garden.locator('.rival-count')).toHaveText('2', { timeout: 20_000 });
     await garden.click();
     const rival = owls.scout.locator('.person.rival').first();
@@ -137,15 +139,9 @@ test('two squads play the live location game up to the final challenge', async (
   await test.step('solving enough QR codes earns the pass', async () => {
     for (const role of ROLES) await scan(owls[role], 's-atrium');
     await owls.scout.locator('.mission', { hasText: 'The front desk safe' }).getByRole('button', { name: 'Start mission' }).click();
-    const value: Record<string, string> = {};
-    for (const role of ROLES) {
-      await expect(owls[role].locator('.mission.active')).toBeVisible();
-      for (const text of await owls[role].locator('.mission.active .clues strong').allInnerTexts()) for (const [, glyph, digit] of text.matchAll(/([●■▲★]) = (\d)/g)) value[glyph!] = digit!;
-    }
-    const form = owls.decoder.locator('.mission.active');
-    const order = (await form.locator('.prompt').innerText()).match(/[●■▲★]/g)!;
-    await form.getByLabel('Answer').fill(order.map((g) => value[g]).join(''));
-    await form.getByRole('button', { name: 'Submit' }).click();
+    const crew = ROLES.map((r) => owls[r]);
+    for (const page of crew) await expect(page.locator('.mission.active .arena')).toBeVisible();
+    await crack(owls.decoder, owls.decoder.locator('.mission.active'), crew, (v) => v.missions.find((x) => x.id === 'm-atrium-code')!, owls.decoder.locator('.mission.done', { hasText: 'The front desk safe' }));
     await expect(owls.gunner.getByRole('heading', { name: 'Your pass to the final' })).toBeVisible();
     pass = await owls.gunner.locator('.pass-card .code-text').innerText();
     await owls.gunner.locator('.pass-card').scrollIntoViewIfNeeded();

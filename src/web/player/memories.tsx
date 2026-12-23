@@ -15,7 +15,7 @@ export function draftPost({ squad, me, match }: PlayerView, rank: number | null)
   const did = [
     ...(me.stats.missions ? [`solved ${count(me.stats.missions, 'mission')}`] : []),
     `scored ${count(squad.score, 'point')}`,
-    ...(me.role === SHOOTER && me.stats.knockouts ? [`landed ${count(me.stats.knockouts, 'knockout')}`] : []),
+    ...(match.config.shooter && me.role === SHOOTER && me.stats.knockouts ? [`landed ${count(me.stats.knockouts, 'knockout')}`] : []),
     ...(me.role === 'medic' && me.stats.revives ? [`brought teammates back ${count(me.stats.revives, 'time')}`] : []),
   ];
   const list = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0];
@@ -29,46 +29,46 @@ export function draftPost({ squad, me, match }: PlayerView, rank: number | null)
 
 const W = 1080;
 const H = 1350;
-const COLOURS = { gunner: '#ffb81c', scout: '#33d6f5', decoder: '#b794ff', medic: '#45d98a' };
+const COLOURS = { gunner: '#ffb52e', scout: '#35d8ff', decoder: '#c79bff', medic: '#46e68f' };
 
 async function drawCard({ squad, me, match }: PlayerView, rank: number | null, photo: Blob | null): Promise<Blob> {
-  await Promise.all(['700 80px "Barlow Condensed"', '600 30px "Barlow"'].map((f) => document.fonts.load(f)));
+  await Promise.all(['italic 800 80px "Barlow Condensed"', '600 30px "Barlow"'].map((f) => document.fonts.load(f)));
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext('2d')!;
   const text = (t: string, x: number, y: number, font: string, colour: string, max = W - x - 60) => { g.font = font; g.fillStyle = colour; g.fillText(t, x, y, max); };
-  const big = (px: number) => `700 ${px}px "Barlow Condensed", sans-serif`;
+  const big = (px: number) => `italic 800 ${px}px "Barlow Condensed", sans-serif`;
   const plain = (px: number) => `600 ${px}px Barlow, sans-serif`;
-  g.fillStyle = '#14171a';
+  g.fillStyle = '#1b0f45';
   g.fillRect(0, 0, W, H);
   if (photo) drawFramed(g, await openImage(photo), { zoom: 1, x: 0, y: 0 }, { x: 0, y: 0, w: W, h: 760 });
   else {
     // Without a photo, the four role colours stand in for the four people.
     ROLES.forEach((r, i) => { g.fillStyle = COLOURS[r]; g.fillRect(i * (W / 4), 0, W / 4, 760); });
     g.textAlign = 'center';
-    text(String(squad.number).padStart(2, '0'), W / 2, 580, big(620), '#14171a', W - 120);
+    text(String(squad.number).padStart(2, '0'), W / 2, 580, big(620), '#1b0f45', W - 120);
     g.textAlign = 'left';
   }
-  g.fillStyle = '#ffc729';
+  g.fillStyle = '#ffd91a';
   g.fillRect(0, 760, W, 104);
-  text(`${squadNumber(squad.number).toUpperCase()}: ${squad.name}`, 60, 836, big(68), '#14171a');
+  text(`${squadNumber(squad.number).toUpperCase()}: ${squad.name}`, 60, 836, big(68), '#1b0f45');
   squad.members.forEach((m, i) => {
     const x = 60 + (i % 2) * 490;
     const y = 930 + Math.floor(i / 2) * 104;
     g.fillStyle = COLOURS[m.role];
     g.fillRect(x, y - 30, 8, 78);
     text(ROLE_INFO[m.role].name.toUpperCase(), x + 26, y, big(38), COLOURS[m.role], 430);
-    text(m.name, x + 26, y + 42, plain(32), '#f6f5f1', 430);
+    text(m.name, x + 26, y + 42, plain(32), '#ffffff', 430);
   });
   const facts: [string, string][] = [
     [rank === null ? '-' : String(rank), 'place'], [String(squad.score), 'points'], [String(me.stats.missions), 'missions'], [String(me.stats.stations), 'stations'],
   ];
   facts.forEach(([value, label], i) => {
-    text(value, 60 + i * 245, 1215, big(92), '#f6f5f1', 225);
-    text(label, 60 + i * 245, 1255, plain(28), '#b3bcc2', 225);
+    text(value, 60 + i * 245, 1215, big(92), '#ffffff', 225);
+    text(label, 60 + i * 245, 1255, plain(28), '#c3bdf0', 225);
   });
-  text(`Office Shadows. ${match.campusName}, ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`, 60, 1312, plain(26), '#b3bcc2');
+  text(`Office Shadows. ${match.campusName}, ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`, 60, 1312, plain(26), '#c3bdf0');
   return toBlob(canvas, 'image/jpeg', 0.92);
 }
 

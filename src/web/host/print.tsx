@@ -27,7 +27,7 @@ export function Print({ view }: { view: HostView }) {
       <div className="no-print stack loose">
         <h1>Print</h1>
         <div className="row wrap tools" role="group" aria-label="What to print">
-          {([['stations', 'Station posters'], ['badges', 'Target badges'], ['join', 'Join poster']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={what === id} onClick={() => setWhat(id)}>{name}</button>)}
+          {([['stations', 'Station posters'], ['badges', 'Target badges'], ['join', 'Join poster']] as const).filter(([id]) => id !== 'badges' || view.match.config.shooter).map(([id, name]) => <button key={id} type="button" aria-pressed={what === id} onClick={() => setWhat(id)}>{name}</button>)}
         </div>
         {what === 'stations' && (
           <div className="stack">

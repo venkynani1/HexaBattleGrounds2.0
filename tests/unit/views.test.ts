@@ -10,8 +10,8 @@ it('never sends a secret to a phone', () => {
   const b = w.squad('Bravo');
   w.startLive();
   for (const s of [a, b]) for (const r of ROLES) w.scan(s[r], 's-atrium');
-  w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-vault' });
-  w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-roles' });
+  w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
+  w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-grid' });
   w.host({ type: 'triggerEvent', kind: 'broadcast' });
   w.engine.player(a.medic).hp = 25;
   w.shoot(b.gunner, a.medic);
@@ -24,8 +24,11 @@ it('never sends a secret to a phone', () => {
     ...Object.keys(content.badgeTags),
     b.code,
     b.scout,
-    missions['m-atrium-vault']!.puzzle!.answers[0]!,
-    'roleAnswers',
+    // In quotes, because four bare digits could be part of any clock.
+    `"${missions['m-atrium-code']!.puzzle!.answers[0]!}"`,
+    missions['m-atrium-grid']!.puzzle!.answers[0]!,
+    ...missions['m-atrium-code']!.puzzle!.hints!,
+    '"hints"',
     'answers',
   ];
   for (const role of ROLES) {
@@ -42,7 +45,7 @@ it('never sends a secret to a phone', () => {
 
 it('keeps an update small enough for mobile data', () => {
   const w = new World();
-  for (let i = 0; i < 25; i++) w.squad(`Squad ${i}`);
+  for (let i = 0; i < 40; i++) w.squad(`Squad ${i}`);
   w.startLive();
   const someone = Object.keys(w.engine.state.players)[0]!;
   expect(JSON.stringify(w.view(someone)).length).toBeLessThan(12_000);

@@ -1,19 +1,22 @@
+import { rate } from '../../shared/boards.ts';
 import type { MissionDef } from '../../shared/campus.ts';
-import { ROLES, ROLE_INFO, SHOOTER } from '../../shared/constants.ts';
+import { MISSION_INFO, ROLE_INFO, SHOOTER } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
+import { penalise } from './combat.ts';
 import type { Engine } from './engine.ts';
 import { checkPass } from './hunt.ts';
-import { makePuzzle, matches } from './puzzles.ts';
+import { makePuzzle, normalise, solves } from './puzzles.ts';
 import { must } from './state.ts';
-import type { Player, Squad, SquadMission } from './state.ts';
+import type { Player, Puzzle, Squad, SquadMission } from './state.ts';
 
 const RETRY_AFTER_FAILURE_MS = 120_000;
+const TRY_GAP_MS = 3_000;
 
 /** Slows down guessing: a short wait after each wrong answer, and a full minute after every fifth. */
 export const lockAfter = (attempts: number): number => (attempts % 5 === 0 ? 60_000 : 5_000);
 
-/** The time limit a squad gets. Switchboard missions always have one. */
-export const limitOf = (def: MissionDef): number => def.timeLimitSec || (def.type === 'timed' ? 90 : 0);
+/** The time limit a squad gets. */
+export const limitOf = (def: MissionDef): number => def.timeLimitSec || MISSION_INFO[def.type].limitSec;
 
 export function start(e: Engine, p: Player, squad: Squad, missionId: string): unknown {
   e.requireActive(p);
@@ -32,8 +35,10 @@ export function start(e: Engine, p: Player, squad: Squad, missionId: string): un
   const limit = limitOf(def);
   squad.missions[def.id] = {
     status: 'active', puzzle: makePuzzle(def, e.random), startedAt: e.clock, deadline: limit ? e.clock + limit * 1000 : null,
-    attempts: 0, lockedUntil: 0, retryAt: null, hint: '', solvedRoles: [], progress: 0,
+    attempts: 0, lockedUntil: 0, retryAt: null, hint: '', progress: 0,
   };
+  // Nobody should have to scan again in the middle of a challenge.
+  if (limit) for (const member of e.present(squad.id, here.station.id)) member.presence!.until = Math.max(member.presence!.until, e.clock + limit * 1000);
   e.emit({ squadId: squad.id }, 'mission.start', `${p.name} started “${def.title}”`);
   return { note: 'Mission started' };
 }
@@ -49,32 +54,39 @@ export function submit(e: Engine, p: Player, squad: Squad, missionId: string, an
   must(m.lockedUntil <= e.clock, 'locked', 'Wait a moment before trying again');
   const { puzzle } = m;
 
-  if (puzzle.roleAnswers) {
-    // An absent teammate's task can be picked up by anyone, once their own is done.
-    const open = ROLES.filter((r) => !m.solvedRoles.includes(r));
-    const task = open.includes(p.role) ? p.role : open.find((r) => e.roleAbsent(squad.id, r));
-    must(task, 'done', 'Your task is done. Help your teammates with theirs');
-    if (!matches([puzzle.roleAnswers[task]], answer)) return wrong(e, m);
-    m.solvedRoles.push(task);
-    if (m.solvedRoles.length < ROLES.length) {
-      e.emit({ squadId: squad.id }, 'mission.part', `${p.name} finished ${ROLE_INFO[task].name}’s task`, 'good');
-      return { note: 'Correct', correct: true };
-    }
-  } else {
-    must(maySubmit(e, p, squad, puzzle.submitRole), 'wrong_role', `${ROLE_INFO[puzzle.submitRole ?? 'decoder'].name} enters this answer`);
-    if (!matches(puzzle.answers, answer)) return wrong(e, m);
-  }
+  must(maySubmit(e, p, squad, puzzle.submitRole), 'wrong_role', `${ROLE_INFO[puzzle.submitRole ?? 'decoder'].name} enters this answer`);
+  if (puzzle.board?.kind === 'breaker') return tryCode(e, p, squad, def, m, puzzle, normalise(answer));
+  if (!solves(puzzle, answer)) return wrong(e, p, m);
   return { note: complete(e, squad, def, m, p), correct: true };
 }
 
 export const maySubmit = (e: Engine, p: Player, squad: Squad, role: Role | null): boolean =>
   role === null || p.role === role || e.roleAbsent(squad.id, role);
 
-function wrong(e: Engine, m: SquadMission): unknown {
+/** A try at the code always tells the squad something, so it costs a try and a short wait, not a long lock. */
+function tryCode(e: Engine, p: Player, squad: Squad, def: MissionDef, m: SquadMission, puzzle: Puzzle, code: string): unknown {
+  const { board } = puzzle;
+  must(board?.kind === 'breaker' && code.length === board.slots && [...code].every((c) => c >= '1' && c <= String(board.digits)), 'bad_code', 'Fill every slot first');
+  if (code === puzzle.answers[0]) return { note: complete(e, squad, def, m, p), correct: true };
+  const result = { code, ...rate(puzzle.answers[0]!, code) };
+  m.tries = [...(m.tries ?? []), result];
+  m.attempts += 1;
+  m.lockedUntil = e.clock + TRY_GAP_MS;
+  const left = board.tries - m.tries.length;
+  if (left === 0) {
+    fail(e, squad, def.id, m, 'The lock jammed on');
+    return { note: 'That was the last try. The lock has jammed', correct: false };
+  }
+  return { note: `${result.exact} in place, ${result.near} in the wrong place. ${left} ${left === 1 ? 'try' : 'tries'} left`, correct: false };
+}
+
+/** Also used for the Shadow Core, which locks and hurts the same way. */
+export function wrong(e: Engine, p: Player, m: { attempts: number; lockedUntil: number }): unknown {
   m.attempts += 1;
   const wait = lockAfter(m.attempts);
   m.lockedUntil = e.clock + wait;
-  return { note: `Not right. Try again in ${wait / 1000} seconds`, correct: false };
+  const lost = penalise(e, p, e.state.config.wrongDamage);
+  return { note: `Not right.${lost ? ` You lose ${lost} HP.` : ''} Try again in ${wait / 1000} seconds`, correct: false };
 }
 
 function complete(e: Engine, squad: Squad, def: MissionDef, m: SquadMission, p: Player | null): string {
@@ -96,15 +108,20 @@ function complete(e: Engine, squad: Squad, def: MissionDef, m: SquadMission, p: 
   return note;
 }
 
+function fail(e: Engine, squad: Squad, id: string, m: SquadMission, how: string): void {
+  m.status = 'failed';
+  m.puzzle = null;
+  m.deadline = null;
+  m.retryAt = e.clock + RETRY_AFTER_FAILURE_MS;
+  e.emit({ squadId: squad.id }, 'mission.failed', `${how} “${e.mission(id)?.title ?? 'a mission'}”. You can try a new one in two minutes`, 'bad');
+  for (const member of e.members(squad.id)) penalise(e, member, e.state.config.failDamage);
+}
+
 export function expireMissions(e: Engine): void {
   for (const squad of Object.values(e.state.squads)) {
     for (const [id, m] of Object.entries(squad.missions)) {
       if (m.status !== 'active' || m.deadline === null || m.deadline > e.clock) continue;
-      m.status = 'failed';
-      m.puzzle = null;
-      m.deadline = null;
-      m.retryAt = e.clock + RETRY_AFTER_FAILURE_MS;
-      e.emit({ squadId: squad.id }, 'mission.failed', `Time ran out on “${e.mission(id)?.title ?? 'a mission'}”. You can retry in two minutes`, 'bad');
+      fail(e, squad, id, m, 'Time ran out on');
     }
   }
 }

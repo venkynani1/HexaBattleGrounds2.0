@@ -108,7 +108,7 @@ describe('a match over real sockets', () => {
   const p: Record<string, Phone> = {};
 
   it('joins two squads and shows them to each other live', async () => {
-    await host.command({ type: 'config', config: { ...practiceConfig(), hunt: false } });
+    await host.command({ type: 'config', config: { ...practiceConfig(), hunt: false, shooter: true } });
     const matchCode = server.service.engine.state.code;
     for (const squad of ['Alpha', 'Bravo']) {
       let code = '';
@@ -242,7 +242,7 @@ it('protects every table with row-level security', async () => {
 describe('squad photos', () => {
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 7)]);
   it('belong to one squad: only The Boss adds one, only the squad and the host see it, and removing it deletes it', async () => {
-    const { body: opened } = await host.call('POST', '/api/host/match', { keepSquads: false, config: { ...practiceConfig(), hunt: false } }) as { body: { code: string } };
+    const { body: opened } = await host.call('POST', '/api/host/match', { keepSquads: false, config: { ...practiceConfig(), hunt: false, shooter: true } }) as { body: { code: string } };
     const matchCode = opened.code;
     const boss = (await joinMatch(server.url, { matchCode, name: 'Pic Boss', role: 'gunner', squad: { mode: 'create', name: 'Snappers' } })).body.token as string;
     const { code, id } = Object.values(server.service.engine.state.squads)[0]!;

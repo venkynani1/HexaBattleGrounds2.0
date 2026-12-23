@@ -1,3 +1,4 @@
+import type { Board, Try } from '../../shared/boards.ts';
 import type { Campus } from '../../shared/campus.ts';
 import type { GameConfig } from '../../shared/config.ts';
 import type { ItemKind, MatchStatus, Order, Role, WorldEventKind } from '../../shared/constants.ts';
@@ -8,8 +9,11 @@ export interface Puzzle {
   shared: string;
   parts: Partial<Record<Role, string>>;
   answers: string[];
+  /** The playing surface everyone sees, and what each role alone sees on it. */
+  board?: Board;
+  intel?: Partial<Record<Role, number[]>>;
+  hints?: string[];
   submitRole: Role | null;
-  roleAnswers?: Record<Role, string>;
 }
 
 export interface SquadMission {
@@ -22,7 +26,8 @@ export interface SquadMission {
   retryAt: number | null;
   hint: string;
   hints?: number;
-  solvedRoles: Role[];
+  /** Code breaker: every try so far. */
+  tries?: Try[];
   progress: number;
 }
 

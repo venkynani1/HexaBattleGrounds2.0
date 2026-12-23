@@ -1,7 +1,7 @@
 # OFFICE SHADOWS
 
-A squad game played on a real campus with employees' own phones. Up to 25 squads of four walk between QR stations, solve missions together, tag
-rivals through the phone camera, and meet at the Core for the finale. A Game Master runs everything from a browser.
+A squad game played on a real campus with employees' own phones. Up to 40 squads of four walk between QR stations, crack challenges
+together, watch their rivals on the map, and meet at the Core for the finale. A Game Master runs everything from a browser.
 
 Players walk. The game never asks anyone to run or to enter a restricted area, and the host can stop every phone with one button.
 
@@ -25,13 +25,14 @@ Phone cameras only work over HTTPS, so phones need one more step: see [Deploymen
 | Roles | [The Boss, The Stalker, The Hacker, The Clutch](docs/ROLES.md), each with their own actions and private clues |
 | Live location | [Everyone on the map, hidden QR codes, a pass after seven, health lost outside the zone](docs/LOCATION_GAME.md) |
 | Memories | An optional squad selfie before the match. Afterwards a memory card and a ready-made LinkedIn post for each player |
-| Missions | Vault, cipher, signal, timed, relay and question missions, checked on the server |
-| Camera shooter | Aim at a player's QR badge, live on a phone or printed. Health, ammo, reload, healing, recovery |
+| Challenges | Laser vault, power grid, blackout, code breaker, echo chamber, camera run, line-up and broken display, at three levels, plus courier routes and your own questions. Made fresh for each squad and checked on the server |
+| Health | Lost for failed challenges, wrong answers and standing outside the zone. Healing, revival and recovery |
 | Match | Deployment, shrinking zones, supply drops, special events, Core finale, results |
 | Game Master | Live control, emergency stop, campus and mission editors, floor plan upload, posters, rules, history, CSV |
 | Server | One authority for every rule, saved to PostgreSQL or a built-in database, resumes after a restart. Runs on a laptop, a server, or Vercel |
 
-The shooter is AR-style: it draws over the camera picture and locks on to a QR badge. It does not recognise people or track them in 3D.
+The camera shooter of earlier versions is off. A switch under **Rules** brings it back: it draws over the camera picture and locks on to a QR badge.
+It does not recognise people or track them in 3D.
 
 ## Status
 

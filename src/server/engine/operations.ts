@@ -3,8 +3,8 @@ import type { ItemKind, WorldEventKind } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
 import { challengeDue, nameFor, publicName, startChallenge } from './hunt.ts';
 import { newId, pick } from './ids.ts';
-import { lockAfter, maySubmit } from './missions.ts';
-import { makePuzzle, matches, soloPuzzle } from './puzzles.ts';
+import { maySubmit, wrong } from './missions.ts';
+import { makePuzzle, matches, soloPuzzle, solves } from './puzzles.ts';
 import { must } from './state.ts';
 import type { Player, Squad } from './state.ts';
 
@@ -83,7 +83,7 @@ export function endMatch(e: Engine): void {
 
 /* ---------- Surprise events and supply drops ---------- */
 
-export const randomItem = (e: Engine): ItemKind => pick(e.random, ITEMS);
+export const randomItem = (e: Engine): ItemKind => pick(e.random, e.state.config.shooter ? ITEMS : ITEMS.filter((i) => i !== 'ammo'));
 
 export function runWorldEvents(e: Engine): void {
   const s = e.state;
@@ -168,7 +168,7 @@ function beginFinale(e: Engine): void {
 
 export function openChallenge(e: Engine, squad: Squad): void {
   squad.core = {
-    stage: 'breach', puzzle: makePuzzle({ type: 'vault', difficulty: 2, question: '', answers: [] }, e.random)!,
+    stage: 'breach', puzzle: makePuzzle({ type: 'cameras', difficulty: 2 }, e.random)!,
     attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
   };
 }
@@ -195,11 +195,8 @@ export function submitCore(e: Engine, p: Player, squad: Squad, answer: string): 
   must(presentAtCore(e, squad) >= needed, 'need_squad', `${needed} squad members must be standing at the Core`);
   must(core.lockedUntil <= e.clock, 'locked', 'Wait a moment before trying again');
   must(maySubmit(e, p, squad, core.puzzle.submitRole), 'wrong_role', `${ROLE_INFO[core.puzzle.submitRole ?? 'decoder'].name} enters this answer`);
-  if (!matches(core.puzzle.answers, answer)) {
-    core.attempts += 1;
-    const wait = lockAfter(core.attempts);
-    core.lockedUntil = e.clock + wait;
-    return { note: `Not right. Try again in ${wait / 1000} seconds`, correct: false };
+  if (!solves(core.puzzle, answer)) {
+    return wrong(e, p, core);
   }
   if (core.stage === 'breach') {
     core.stage = 'sync';
@@ -232,7 +229,7 @@ export function syncCore(e: Engine, p: Player, squad: Squad): unknown {
   core.lockedUntil = 0;
   core.hint = '';
   core.hints = 0;
-  core.puzzle = makePuzzle({ type: 'cipher', difficulty: 2, question: '', answers: [] }, e.random, 'gunner')!;
-  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. The Hacker decodes, The Boss enters the final word', 'good');
+  core.puzzle = makePuzzle({ type: 'display', difficulty: 2 }, e.random, 'gunner')!;
+  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. Rebuild the display, and The Boss enters the final code', 'good');
   return { note: 'Synchronised' };
 }

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { MissionDef } from '../../src/shared/campus.ts';
-import { ROLES } from '../../src/shared/constants.ts';
-import type { Role } from '../../src/shared/constants.ts';
-import { makePuzzle, matches } from '../../src/server/engine/puzzles.ts';
+import { CampusSchema } from '../../src/shared/campus.ts';
+import { rate } from '../../src/shared/boards.ts';
+import type { Try } from '../../src/shared/boards.ts';
+import { MISSION_TYPES, ROLES } from '../../src/shared/constants.ts';
+import { sampleCampus } from '../../src/shared/sample-campus.ts';
+import type { Puzzle } from '../../src/server/engine/state.ts';
+import { solve } from '../../scripts/solve.ts';
+import { makePuzzle, matches, solves } from '../../src/server/engine/puzzles.ts';
 import { errorCode, MIN, seeded, World } from '../helpers.ts';
 import type { Note } from '../helpers.ts';
 
@@ -20,66 +24,66 @@ const live = (config = {}) => {
   return { w, a, b, all, answer, submit, begin };
 };
 
-/** Solves each puzzle from the four roles' text alone, to prove that players are told enough. */
-const solvers: Record<string, (p: Record<Role, string>, shared: string) => string> = {
-  vault(p, shared) {
-    const value: Record<string, number> = {};
-    for (let pass = 0; pass < 4; pass++) {
-      for (const text of Object.values(p)) {
-        const [glyph] = text;
-        const sum = /= (\d+)(?: \+ (\d+))?/.exec(text);
-        const equal = /equals (.)/.exec(text);
-        const gap = /is (\d+) (more|less) than (.)/.exec(text);
-        if (sum) value[glyph!] = Number(sum[1]) + Number(sum[2] ?? 0);
-        if (equal && (equal[1] ?? '') in value) value[glyph!] = value[equal[1]!]!;
-        if (gap && (gap[3] ?? '') in value) value[glyph!] = value[gap[3]!]! + Number(gap[1]) * (gap[2] === 'more' ? 1 : -1);
-      }
-    }
-    return shared.split(': ')[1]!.split(' ').map((g) => value[g]).join('');
-  },
-  cipher(p) {
-    const text = p.decoder.split(': ')[1]!;
-    const key = /key word is (\w+)/.exec(p.scout)?.[1];
-    const by = Number(/back by (\d+)/.exec(p.scout)?.[1] ?? 0);
-    const plain = [...text].map((c, i) => String.fromCharCode(((c.charCodeAt(0) - 65 - (key ? key.charCodeAt(i % key.length) - 65 : by) + 52) % 26) + 65));
-    return (p.medic.includes('backwards') ? plain.reverse() : plain).join('');
-  },
-  signal(p) {
-    const t = ROLES.map((r) => Number(/is (\d+)/.exec(p[r])![1]));
-    if (t[2] === t[0]! + t[1]! && t[3] === t[1]! + t[2]) return String(t[2] + t[3]);
-    const step = t[2]! - 2 * t[1]! + t[0]!;
-    return String(t[3]! + (t[3]! - t[2]!) + step);
-  },
-  timed(p) {
-    const n = ROLES.map((r) => Number(/(\d+)/.exec(p[r])![1]));
-    return String(n[0]! * n[1]! - n[2]! + n[3]!);
-  },
-};
+/** What each of the four phones is sent for a puzzle. */
+const phones = (p: Puzzle, tries: Try[] = []) => ROLES.map((role) => ({
+  shared: p.shared, board: p.board!, tries, parts: p.parts[role] ? [{ role, text: p.parts[role], intel: p.intel?.[role] ?? [] }] : [],
+}));
+const BOARDS = MISSION_TYPES.filter((t) => t !== 'relay' && t !== 'question');
 
 describe('puzzles', () => {
-  for (const type of ['vault', 'cipher', 'signal', 'timed'] as const) {
-    it(`${type}: can be solved from the four clues, at every difficulty`, () => {
+  for (const type of BOARDS) {
+    it(`${type}: can always be solved from what the four phones show, at every difficulty`, () => {
       const r = seeded(11);
-      for (let i = 0; i < 600; i++) {
-        const puzzle = makePuzzle({ type, difficulty: (i % 3) + 1, question: '', answers: [] } as Pick<MissionDef, 'type' | 'difficulty' | 'question' | 'answers'>, r)!;
-        expect(solvers[type]!(puzzle.parts as Record<Role, string>, puzzle.shared)).toBe(puzzle.answers[0]);
+      for (let i = 0; i < 60; i++) {
+        const puzzle = makePuzzle({ type, difficulty: (i % 3) + 1 }, r)!;
+        expect(solves(puzzle, puzzle.answers[0]!), puzzle.answers[0]).toBe(true);
+        expect(puzzle.answers[0]!.length).toBeLessThanOrEqual(60);
+        expect(puzzle.hints).toHaveLength(2 + (type === 'laser' && puzzle.hints!.length === 3 ? 1 : 0));
+        if (type !== 'circuit') for (const role of ROLES) expect(puzzle.parts[role]).toBeTruthy();
+        if (type !== 'breaker') { expect(solves(puzzle, solve(phones(puzzle))!)).toBe(true); continue; }
+        const tries: Try[] = [];
+        for (;;) {
+          const guess = solve(phones(puzzle, tries))!;
+          if (guess === puzzle.answers[0]) break;
+          tries.push({ code: guess, ...rate(puzzle.answers[0]!, guess) });
+        }
+        expect(tries.length).toBeLessThan((puzzle.board as { tries: number }).tries);
       }
     });
   }
-  it('specialist tasks: every answer follows from its own text', () => {
-    const r = seeded(5);
-    for (let i = 0; i < 300; i++) {
-      const { parts, roleAnswers } = makePuzzle({ type: 'roles', difficulty: 1, question: '', answers: [] }, r)!;
-      const nums = (text: string) => (text.match(/\d+/g) ?? []).map(Number);
-      const g = nums(parts.gunner!);
-      expect(String(g[0]! * g[1]!)).toBe(roleAnswers!.gunner);
-      const signals = parts.scout!.split('?')[1]!.trim().split('  ');
-      expect(String(signals.findIndex((s) => signals.filter((x) => x === s).length === 1) + 1)).toBe(roleAnswers!.scout);
-      const m = nums(parts.medic!);
-      expect(String((m[2]! - m[1]!) / m[0]!)).toBe(roleAnswers!.medic);
-      const by = nums(parts.decoder!)[0]!;
-      expect([...parts.decoder!.split(': ')[1]!].map((c) => String.fromCharCode(((c.charCodeAt(0) - 65 - by + 26) % 26) + 65)).join('')).toBe(roleAnswers!.decoder);
+
+  it('needs all four people: three phones are not enough', () => {
+    const r = seeded(3);
+    for (const type of ['laser', 'cameras', 'display', 'echo'] as const) {
+      let lucky = 0;
+      for (let i = 0; i < 40; i++) {
+        const puzzle = makePuzzle({ type, difficulty: 2 }, r)!;
+        const answer = solve(phones(puzzle).slice(1));
+        if (answer && solves(puzzle, answer)) lucky += 1;
+      }
+      expect(lucky, type).toBeLessThan(14);
     }
+  });
+
+  it('rejects boards that are not finished, and nonsense', () => {
+    const r = seeded(9);
+    for (const type of ['circuit', 'lights', 'cameras'] as const) {
+      const puzzle = makePuzzle({ type, difficulty: 1 }, r)!;
+      for (const bad of ['0', '0'.repeat(25), 'ZZ', 'UUUUUUUUUU', '-1', puzzle.answers[0]!.slice(1)]) expect(solves(puzzle, bad), `${type} ${bad}`).toBe(false);
+    }
+  });
+
+  it('rates a try like a lock should', () => {
+    expect(rate('1123', '1123')).toEqual({ exact: 4, near: 0 });
+    expect(rate('1123', '3211')).toEqual({ exact: 0, near: 4 });
+    expect(rate('1123', '1111')).toEqual({ exact: 2, near: 0 });
+    expect(rate('1234', '5566')).toEqual({ exact: 0, near: 0 });
+  });
+
+  it('opens campus files from before with the new challenges', () => {
+    const old = sampleCampus() as unknown as { missions: { type: string }[] };
+    ['vault', 'cipher', 'signal', 'timed', 'roles'].forEach((t, i) => { old.missions[i]!.type = t; });
+    expect(CampusSchema.parse(old).missions.slice(0, 5).map((m) => m.type)).toEqual(['breaker', 'display', 'echo', 'circuit', 'cameras']);
   });
   it('forgives case, spaces and punctuation, and nothing else', () => {
     expect(matches(['Red Planet'], ' red-planet ')).toBe(true);
@@ -92,20 +96,20 @@ describe('puzzles', () => {
 describe('running missions', () => {
   it('needs enough of the squad at the right station', () => {
     const { w, a, begin } = live();
-    expect(errorCode(() => begin(a.scout, 'm-atrium-vault'))).toBe('no_presence');
+    expect(errorCode(() => begin(a.scout, 'm-atrium-code'))).toBe('no_presence');
     w.scan(a.scout, 's-atrium');
-    expect(errorCode(() => begin(a.scout, 'm-atrium-vault'))).toBe('need_squad');
-    expect(errorCode(() => begin(a.scout, 'm-cafe-cipher'))).toBe('not_here');
+    expect(errorCode(() => begin(a.scout, 'm-atrium-code'))).toBe('need_squad');
+    expect(errorCode(() => begin(a.scout, 'm-cafe-display'))).toBe('not_here');
     w.scan(a.medic, 's-atrium');
-    begin(a.scout, 'm-atrium-vault');
+    begin(a.scout, 'm-atrium-code');
   });
 
   it('gives each role only its own clue', () => {
     const { w, a, all, begin } = live();
     all(a, 's-atrium');
-    begin(a.scout, 'm-atrium-vault');
+    begin(a.scout, 'm-atrium-code');
     for (const role of ROLES) {
-      const m = w.view(a[role]).missions.find((x) => x.id === 'm-atrium-vault')!;
+      const m = w.view(a[role]).missions.find((x) => x.id === 'm-atrium-code')!;
       expect(m.parts.map((p) => p.role)).toEqual([role]);
     }
   });
@@ -115,74 +119,104 @@ describe('running missions', () => {
     all(a, 's-atrium');
     w.engine.player(a.medic).hp = 50;
     w.engine.player(a.gunner).ammo = 1;
-    begin(a.scout, 'm-atrium-vault');
+    begin(a.scout, 'm-atrium-code');
     const before = w.view(a.scout).squad.score;
-    const right = answer(a, 'm-atrium-vault');
-    expect(submit(a.gunner, 'm-atrium-vault', right).correct).toBe(true);
+    const right = answer(a, 'm-atrium-code');
+    expect(submit(a.decoder, 'm-atrium-code', right).correct).toBe(true);
     expect(w.view(a.scout).squad.score).toBe(before + 100);
     expect(w.view(a.medic).me.hp).toBe(70);
     expect(w.view(a.gunner).me.ammo).toBe(8);
-    expect(errorCode(() => submit(a.gunner, 'm-atrium-vault', right))).toBe('not_running');
-    expect(errorCode(() => begin(a.scout, 'm-atrium-vault'))).toBe('already');
+    expect(errorCode(() => submit(a.decoder, 'm-atrium-code', right))).toBe('not_running');
+    expect(errorCode(() => begin(a.scout, 'm-atrium-code'))).toBe('already');
   });
 
   it('gives different squads different answers', () => {
     const { a, b, all, begin, answer } = live();
     all(a, 's-atrium'); all(b, 's-atrium');
-    begin(a.scout, 'm-atrium-vault'); begin(b.scout, 'm-atrium-vault');
-    expect(answer(a, 'm-atrium-vault')).not.toBe(answer(b, 'm-atrium-vault'));
+    begin(a.scout, 'm-atrium-code'); begin(b.scout, 'm-atrium-code');
+    expect(answer(a, 'm-atrium-code')).not.toBe(answer(b, 'm-atrium-code'));
   });
 
-  it('slows down guessing', () => {
+  it('slows down guessing, and each wrong answer hurts the person who gave it', () => {
     const { w, a, all, begin, submit } = live();
-    all(a, 's-atrium');
-    begin(a.scout, 'm-atrium-vault');
+    all(a, 's-cafe');
+    begin(a.scout, 'm-cafe-display');
     for (let i = 0; i < 5; i++) {
-      expect(submit(a.gunner, 'm-atrium-vault', '0000').correct).toBe(false);
-      expect(errorCode(() => submit(a.gunner, 'm-atrium-vault', '0000'))).toBe('locked');
+      expect(submit(a.gunner, 'm-cafe-display', 'nope').correct).toBe(false);
+      expect(errorCode(() => submit(a.gunner, 'm-cafe-display', 'nope'))).toBe('locked');
       if (i < 4) w.pass(5_000);
     }
+    expect(w.view(a.gunner).me.hp).toBe(75);
+    expect(w.view(a.scout).me.hp).toBe(100);
     w.pass(30_000);
-    expect(errorCode(() => submit(a.gunner, 'm-atrium-vault', '0000'))).toBe('locked');
+    expect(errorCode(() => submit(a.gunner, 'm-cafe-display', 'nope'))).toBe('locked');
   });
 
-  it('leaves encrypted messages to The Hacker, unless that player has been offline for a while', () => {
+  it('shows everyone how close each try at a code was, and jams after the last one', () => {
     const { w, a, all, begin, answer, submit } = live();
-    all(a, 's-cafe');
-    begin(a.scout, 'm-cafe-cipher');
-    expect(errorCode(() => submit(a.gunner, 'm-cafe-cipher', 'X'))).toBe('wrong_role');
+    all(a, 's-atrium');
+    begin(a.scout, 'm-atrium-code');
+    const right = answer(a, 'm-atrium-code');
+    const wrong = right.replace(/^./, (c) => (c === '6' ? '5' : '6'));
+    expect(errorCode(() => submit(a.decoder, 'm-atrium-code', '12'))).toBe('bad_code');
+    expect(submit(a.decoder, 'm-atrium-code', wrong).note).toContain('3 in place');
+    expect(w.view(a.medic).missions.find((m) => m.id === 'm-atrium-code')!.tries).toEqual([{ code: wrong, ...rate(right, wrong) }]);
+    expect(w.view(a.decoder).me.hp).toBe(100);
+    for (let i = 1; i < 8; i++) { w.pass(3_000); submit(a.decoder, 'm-atrium-code', wrong); }
+    expect(w.view(a.medic).missions.find((m) => m.id === 'm-atrium-code')).toMatchObject({ status: 'failed', board: null, tries: [] });
+    for (const r of ROLES) expect(w.view(a[r]).me.hp).toBe(80);
+  });
+
+  it('can knock a player out, and a shield softens it', () => {
+    const { w, a, all, begin } = live();
+    all(a, 's-lobby');
+    w.engine.player(a.medic).hp = 15;
+    w.engine.player(a.scout).shield = 25;
+    begin(a.scout, 'm-lobby-laser');
+    w.pass(301_000);
+    expect(w.view(a.medic).me).toMatchObject({ hp: 0 });
+    expect(w.view(a.medic).me.recovery?.prompt).toBeTruthy();
+    expect(w.view(a.scout).me).toMatchObject({ hp: 100, shield: 5 });
+  });
+
+  it('leaves the code lock to The Hacker, unless that player has been offline for a while', () => {
+    const { w, a, all, begin, answer, submit } = live();
+    all(a, 's-atrium');
+    begin(a.scout, 'm-atrium-code');
+    expect(errorCode(() => submit(a.gunner, 'm-atrium-code', '1111'))).toBe('wrong_role');
     w.engine.setOnline(a.decoder, false);
     w.pass(3.1 * MIN);
-    const m = w.view(a.gunner).missions.find((x) => x.id === 'm-cafe-cipher')!;
+    const m = w.view(a.gunner).missions.find((x) => x.id === 'm-atrium-code')!;
     expect(m.canSubmit).toBe(true);
     expect(m.parts.map((x) => x.role)).toEqual(['gunner', 'decoder']);
-    expect(submit(a.gunner, 'm-cafe-cipher', answer(a, 'm-cafe-cipher')).correct).toBe(true);
+    expect(submit(a.gunner, 'm-atrium-code', answer(a, 'm-atrium-code')).correct).toBe(true);
   });
 
-  it('fails a timed mission at its deadline and offers a fresh one later', () => {
+  it('tells someone who has not arrived that they still have to check in', () => {
+    const { w, a, begin } = live();
+    for (const id of [a.gunner, a.decoder]) w.scan(id, 's-lobby');
+    begin(a.gunner, 'm-lobby-laser');
+    const seen = (id: string) => w.view(id).missions.find((m) => m.id === 'm-lobby-laser');
+    expect(seen(a.gunner)).toMatchObject({ status: 'active', here: true });
+    expect(seen(a.scout)).toMatchObject({ status: 'active', here: false, canSubmit: false });
+  });
+
+  it('keeps check-ins alive until the deadline, then fails and offers a fresh one later', () => {
     const { w, a, all, begin, answer, submit } = live();
     all(a, 's-lobby');
-    begin(a.scout, 'm-lobby-timed');
-    const old = answer(a, 'm-lobby-timed');
-    w.pass(91_000);
-    expect(errorCode(() => submit(a.gunner, 'm-lobby-timed', old))).toBe('not_running');
-    expect(errorCode(() => begin(a.scout, 'm-lobby-timed'))).toBe('retry_later');
+    begin(a.scout, 'm-lobby-laser');
+    expect(w.view(a.gunner).missions[0]!.here).toBe(true);
+    const old = answer(a, 'm-lobby-laser');
+    w.pass(299_000);
+    expect(w.view(a.gunner).missions[0]!.canSubmit).toBe(true);
+    w.pass(2_000);
+    expect(errorCode(() => submit(a.gunner, 'm-lobby-laser', old))).toBe('not_running');
+    w.pass(5_000);
+    w.scan(a.scout, 's-lobby');
+    expect(errorCode(() => begin(a.scout, 'm-lobby-laser'))).toBe('retry_later');
     w.pass(2 * MIN);
-    begin(a.scout, 'm-lobby-timed');
-  });
-
-  it('needs every specialist to finish their own task', () => {
-    const { w, a, all, begin } = live();
-    all(a, 's-atrium');
-    begin(a.scout, 'm-atrium-roles');
-    const { roleAnswers } = w.engine.state.squads[a.id]!.missions['m-atrium-roles']!.puzzle!;
-    const go = (role: Role) => w.do<Note>(a[role], { type: 'mission.submit', missionId: 'm-atrium-roles', answer: roleAnswers![role] });
-    go('gunner');
-    expect(errorCode(() => go('gunner'))).toBe('done');
-    go('scout'); go('decoder');
-    const before = w.view(a.scout).squad.score;
-    go('medic');
-    expect(w.view(a.scout).squad.score).toBe(before + 120);
+    w.scan(a.scout, 's-lobby'); w.scan(a.gunner, 's-lobby');
+    begin(a.scout, 'm-lobby-laser');
   });
 
   it('follows a courier route in order', () => {
@@ -208,7 +242,7 @@ describe('running missions', () => {
 
 describe('items', () => {
   it('spends one item for one effect, and only when it would help', () => {
-    const { w, a, all, begin, answer } = live();
+    const { w, a, all, begin } = live();
     all(a, 's-cafe');
     const squad = w.engine.state.squads[a.id]!;
     squad.items = { medkit: 1, shield: 2, ammo: 1, pulse: 1, cipherkey: 1 };
@@ -226,8 +260,8 @@ describe('items', () => {
     expect(w.view(a.gunner).me.ammo).toBe(8);
     expect(errorCode(() => use(a.scout, 'pulse'))).toBe('charged');
     expect(errorCode(() => use(a.decoder, 'cipherkey'))).toBe('no_mission');
-    begin(a.scout, 'm-cafe-cipher');
-    expect(use(a.decoder, 'cipherkey').note).toContain(`_ ${answer(a, 'm-cafe-cipher')[1]} _`);
+    begin(a.scout, 'm-cafe-display');
+    expect(use(a.decoder, 'cipherkey').note).toMatch(/^Digit number \d is \d\.$/);
     expect(squad.items).toEqual({ medkit: 0, shield: 1, ammo: 0, pulse: 1, cipherkey: 0 });
   });
 });

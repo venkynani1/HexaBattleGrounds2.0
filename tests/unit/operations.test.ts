@@ -94,9 +94,9 @@ describe('surprise events', () => {
     const { w, a } = live();
     all(w, a, 's-atrium');
     w.host({ type: 'triggerEvent', kind: 'double_points' });
-    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-vault' });
+    w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
     const before = w.view(a.scout).squad.score;
-    w.do(a.scout, { type: 'mission.submit', missionId: 'm-atrium-vault', answer: w.engine.state.squads[a.id]!.missions['m-atrium-vault']!.puzzle!.answers[0]! });
+    w.do(a.decoder, { type: 'mission.submit', missionId: 'm-atrium-code', answer: w.engine.state.squads[a.id]!.missions['m-atrium-code']!.puzzle!.answers[0]! });
     expect(w.view(a.scout).squad.score).toBe(before + 200);
   });
 
@@ -167,7 +167,7 @@ describe('finale', () => {
     const { w, a } = finale();
     expect(w.engine.openStations().map((s) => s.id)).toEqual(['s-atrium', 's-stairs', 's-plaza']);
     w.scan(a.gunner, 's-atrium');
-    expect(errorCode(() => w.do(a.gunner, { type: 'mission.start', missionId: 'm-atrium-vault' }))).toBe('finale');
+    expect(errorCode(() => w.do(a.gunner, { type: 'mission.start', missionId: 'm-atrium-code' }))).toBe('finale');
   });
 
   it('needs three people for each stage, and works across several Core stations', () => {

@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { MISSION_INFO, MISSION_STYLE, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
-import type { MissionView, PlayerView } from '../../shared/protocol.ts';
-import { useMatchNow } from '../lib/clock.ts';
+import type { MissionView, PlayerView, PuzzleView } from '../../shared/protocol.ts';
+import { formatTime, useMatchNow } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
 import { Button, Countdown } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { MissionArt } from '../ui/mission-art.tsx';
+import { ChallengeBoard } from './boards.tsx';
 import { PassCard } from './hunt.tsx';
 import { send } from './store.ts';
 
@@ -35,12 +37,13 @@ export function AnswerForm({ lockedUntil, onAnswer, numeric }: { lockedUntil: nu
   );
 }
 
-export function Clues({ parts, me }: { parts: { role: Role; text: string }[]; me: Role }) {
+export function Clues({ parts, me }: { parts: PuzzleView['parts']; me: Role }) {
+  if (parts.length === 0) return null;
   return (
     <ul className="clues">
       {parts.map((p) => (
         <li key={p.role} className={`role-${p.role}`}>
-          <span className="role-mark"><Icon name={p.role} /></span>
+          <span className="role-mark"><Icon name={p.role} size={24} /></span>
           <span><span className="small soft">{p.role === me ? 'Only you can see this' : `${ROLE_INFO[p.role].name} is away, so you all have this`}</span><strong>{p.text}</strong></span>
         </li>
       ))}
@@ -73,7 +76,8 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
           <Button kind="main" onClick={() => send({ type: 'drop.claim', dropId: d.id })}>Collect it</Button>
         </section>
       ))}
-      {missions.map((m) => <Mission key={m.id} m={m} view={view} />)}
+      {/* A running challenge fills the screen, so it goes first. */}
+      {missions.toSorted((a, b) => Number(b.status === 'active') - Number(a.status === 'active')).map((m) => <Mission key={m.id} m={m} view={view} />)}
       {!core && missions.length === 0 && !broadcast && match.status !== 'finale' && (
         me.presence ? <Empty title="Nothing left here" text={match.config.hunt ? 'This QR code has nothing more for your squad. Go and find another one.' : 'This station has no missions for your squad. Pick another one on the map.'} />
           : <Empty title="No missions yet" text={match.config.hunt ? 'QR codes are hidden around the site. Find one, scan it and solve what it holds. The Stalker can get clues.' : 'Missions belong to stations. Walk to one and scan its QR code.'} action={<Button onClick={onScan}><Icon name="scan" />Scan a station</Button>} />
@@ -87,7 +91,7 @@ function Empty({ title, text, action }: { title: string; text: string; action?: 
 }
 
 function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
-  const { me, squad } = view;
+  const { me, squad, match } = view;
   const now = useMatchNow();
   const here = squad.members.filter((x) => x.hp > 0 && me.presence && x.station === me.presence.label).length;
   const doubled = view.events.some((e) => e.kind === 'double_points');
@@ -95,44 +99,64 @@ function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
   return (
     <section className={`mission ${m.status}`}>
       <header>
-        <div><h3>{m.title}</h3><p className="small soft">{MISSION_INFO[m.type].name}. {MISSION_STYLE[MISSION_INFO[m.type].style]}</p></div>
+        <span className="kind"><MissionArt type={m.type} /></span>
+        <div className="grow"><h3>{m.title}</h3><p className="small soft">{MISSION_INFO[m.type].name}. {MISSION_STYLE[MISSION_INFO[m.type].style]}</p></div>
         <strong className="reward">{m.status === 'done' ? <Icon name="check" label="Complete" /> : `+${m.points * (doubled ? 2 : 1)}`}</strong>
       </header>
       {m.brief && m.status !== 'done' && <p>{m.brief}</p>}
 
       {(m.status === 'available' || m.status === 'failed') && (
         <>
-          <p className="small soft">
-            {MISSION_INFO[m.type].blurb}
-            {m.minPresent > 1 && ` Needs ${m.minPresent} of you checked in here. ${here} so far.`}
-            {m.timeLimitSec > 0 && ` You get ${m.timeLimitSec} seconds.`}
-          </p>
+          <p>{MISSION_INFO[m.type].blurb}</p>
+          <ul className="terms">
+            {m.minPresent > 1 && <li><Icon name="squad" />{here} of {m.minPresent} here</li>}
+            {m.timeLimitSec > 0 && <li><Icon name="clock" />{formatTime(m.timeLimitSec * 1000)}</li>}
+            {m.type !== 'relay' && m.type !== 'question' && match.config.failDamage > 0 && <li className="risk"><Icon name="medic" />−{match.config.failDamage} HP if you fail</li>}
+          </ul>
           <Button kind="main" disabled={here < m.minPresent || waiting} onClick={() => send({ type: 'mission.start', missionId: m.id })}>
             {waiting ? <>Try again in <Countdown to={m.retryAt!} /></> : here < m.minPresent ? `Waiting for ${m.minPresent - here} more` : 'Start mission'}
           </Button>
         </>
       )}
 
-      {m.status === 'active' && (
+      {m.status === 'active' && (m.type === 'relay' ? (
+        <ol className="route">{m.route.map((r, i) => <li key={r.label} className={r.done ? 'done' : m.route.findIndex((x) => !x.done) === i ? 'next' : ''}>{r.label}</li>)}</ol>
+      ) : (
         <>
-          {m.deadline !== null && <p className="deadline"><Countdown to={m.deadline} /> left</p>}
-          {m.type === 'relay' ? (
-            <ol className="route">{m.route.map((r, i) => <li key={r.label} className={r.done ? 'done' : m.route.findIndex((x) => !x.done) === i ? 'next' : ''}>{r.label}</li>)}</ol>
-          ) : (
-            <>
-              <p className="prompt">{m.shared}</p>
-              <Clues parts={m.parts} me={me.role} />
-              {m.hint && <p className="hint-line">{m.hint}</p>}
-              <RoleHelp view={view} missionId={m.id} hintsLeft={m.hintsLeft} lockedUntil={m.lockedUntil} />
-              {m.parts.some((p) => p.text.includes('Shift')) && <ShiftTable />}
-              {m.type === 'roles' && <p className="small soft">Finished: {m.solvedRoles.length ? m.solvedRoles.map((r) => ROLE_INFO[r].name).join(', ') : 'nobody yet'}</p>}
-              {m.canSubmit ? <AnswerForm lockedUntil={m.lockedUntil} onAnswer={(answer) => send({ type: 'mission.submit', missionId: m.id, answer })} />
-                : <p className="small soft">{m.submitRole && m.submitRole !== me.role ? `Tell ${ROLE_INFO[m.submitRole].name}. They enter the answer.` : m.solvedRoles.includes(me.role) ? 'Your task is done. Help the others.' : 'Check in at this mission’s station to answer.'}</p>}
-            </>
-          )}
+          {m.deadline !== null && <Fuse deadline={m.deadline} total={m.timeLimitSec * 1000} />}
+          <Play puzzle={m} keep={`${m.id}.${m.deadline}`} view={view} missionId={m.id} onAnswer={(answer) => send({ type: 'mission.submit', missionId: m.id, answer })} />
         </>
-      )}
+      ))}
     </section>
+  );
+}
+
+/** The time left, as a fuse that burns down. */
+function Fuse({ deadline, total }: { deadline: number; total: number }) {
+  const left = Math.max(0, deadline - useMatchNow());
+  return <div className={`fuse ${left < total / 5 ? 'short' : ''}`}><span><i style={{ transform: `scaleX(${left / total})` }} /></span><strong className="deadline"><Countdown to={deadline} /></strong></div>;
+}
+
+/** A running puzzle: what everyone is told, what only this player is told, and the board to play on. */
+function Play({ puzzle, keep, view, missionId, numeric, onAnswer }: {
+  puzzle: PuzzleView & Pick<MissionView, 'hint' | 'hintsLeft' | 'lockedUntil' | 'submitRole' | 'canSubmit'> & { tries?: MissionView['tries'] };
+  keep: string; view: PlayerView; missionId?: string; numeric?: boolean; onAnswer: (answer: string) => Promise<{ correct?: boolean; note: string } | null>;
+}) {
+  const { me, match } = view;
+  const { submitRole } = puzzle;
+  const blocked = submitRole && submitRole !== me.role && !view.squad.absent.includes(submitRole) ? `Tell ${ROLE_INFO[submitRole].name}. They enter the answer.` : 'Check in here to answer.';
+  return (
+    <>
+      <p className="prompt">{puzzle.shared}</p>
+      <Clues parts={puzzle.parts} me={me.role} />
+      {puzzle.hint && <p className="hint-line"><Icon name="gunner" size={18} />{puzzle.hint}</p>}
+      {puzzle.board
+        ? <ChallengeBoard board={puzzle.board} parts={puzzle.parts} tries={puzzle.tries ?? []} keep={keep} locked={puzzle.lockedUntil} canSubmit={puzzle.canSubmit} blocked={blocked} onAnswer={onAnswer} />
+        : puzzle.canSubmit ? <AnswerForm lockedUntil={puzzle.lockedUntil} numeric={numeric} onAnswer={onAnswer} /> : <p className="tell">{blocked}</p>}
+      <RoleHelp view={view} missionId={missionId} hintsLeft={puzzle.hintsLeft} lockedUntil={puzzle.lockedUntil} />
+      {puzzle.board?.kind !== 'breaker' && match.config.wrongDamage > 0 && <p className="stakes">A wrong answer costs you {match.config.wrongDamage} HP.{missionId && match.config.failDamage > 0 && ` Running out of time costs everyone ${match.config.failDamage}.`}</p>}
+      {puzzle.board?.kind === 'breaker' && match.config.failDamage > 0 && <p className="stakes">If the lock jams or time runs out, everyone loses {match.config.failDamage} HP.</p>}
+    </>
   );
 }
 
@@ -149,21 +173,6 @@ function RoleHelp({ view, missionId, hintsLeft, lockedUntil }: { view: PlayerVie
       {buys && <Button className="role-button role-gunner" disabled={squad.score < cost} onClick={() => send({ type: 'hint', missionId })}><Icon name="gunner" />Buy a hint, {cost} points</Button>}
       {overrides && <Button className="role-button role-decoder" disabled={me.skillAt > now} onClick={() => send({ type: 'override' })}><Icon name="lock" />{me.skillAt > now ? <Countdown to={me.skillAt} /> : 'Override the lock'}</Button>}
     </div>
-  );
-}
-
-/** Lines up two alphabets, like a paper cipher wheel. It does the looking up, not the thinking. */
-function ShiftTable() {
-  const [by, setBy] = useState(1);
-  const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
-  return (
-    <details className="shift">
-      <summary>Cipher table</summary>
-      <label htmlFor="shift">Shift back by <strong className="tabular">{by}</strong></label>
-      <input id="shift" type="range" min="1" max="25" value={by} onChange={(e) => setBy(Number(e.target.value))} />
-      <div className="shift-grid">{letters.map((l, i) => <span key={l}><b>{l}</b><i>{letters[(i - by + 26) % 26]}</i></span>)}</div>
-      <p className="small soft">Top: the letter you were given. Bottom: the real letter.</p>
-    </details>
   );
 }
 
@@ -191,15 +200,8 @@ function Core({ core, view, onScan }: { core: NonNullable<PlayerView['core']>; v
         </>
       ) : (
         <>
-          <p className="prompt">{core.shared}</p>
-          <Clues parts={core.parts} me={me.role} />
-          {core.stage === 'decode' && <ShiftTable />}
-          {core.hint && <p className="hint-line">{core.hint}</p>}
-          <RoleHelp view={view} hintsLeft={core.hintsLeft} lockedUntil={core.lockedUntil} />
-          {core.present < core.needed && <p className="small warn">{core.needed - core.present} more of you must check in here.</p>}
-          {!core.canSubmit && core.submitRole
-            ? <p className="small soft">Tell {ROLE_INFO[core.submitRole].name}. They enter the answer.</p>
-            : <AnswerForm lockedUntil={core.lockedUntil} numeric={core.stage === 'breach'} onAnswer={(answer) => send({ type: 'core.submit', answer })} />}
+          {core.present < core.needed && <p className="alert-line">{core.needed - core.present} more of you must check in here.</p>}
+          <Play puzzle={core} keep={`core.${view.match.id}.${core.stage}`} view={view} onAnswer={(answer) => send({ type: 'core.submit', answer })} />
         </>
       )}
     </section>

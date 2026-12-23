@@ -26,8 +26,8 @@ export function ZoneCircle({ floor, circle, soon }: { floor: Floor; circle: Circ
   );
 }
 
-export function People({ floor, people, now }: { floor: Floor; people: MapPerson[]; now: number }) {
-  const unit = Math.max(1000 * floor.aspect, 700) / 28;
+export function People({ floor, people, now, zoom = 1 }: { floor: Floor; people: MapPerson[]; now: number; zoom?: number }) {
+  const unit = Math.max(1000 * floor.aspect, 700) / 28 / zoom;
   const order = { rival: 0, mate: 1, me: 2 };
   const here = people.filter((p) => p.place.floorId === floor.id).sort((a, b) => order[a.kind] - order[b.kind]);
   // People at the same QR code share its exact spot, so they stand around it.

@@ -4,6 +4,7 @@ import { devices } from '@playwright/test';
 import { ROLES } from '../../src/shared/constants.ts';
 import type { Role } from '../../src/shared/constants.ts';
 import { fakeCamera, pointAt, showModules } from './camera.ts';
+import { crack, listen, playBoard } from './play.ts';
 
 const SHOTS = process.env.E2E_SHOTS;
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -18,12 +19,10 @@ async function phone(browser: Browser, who: string, ios: boolean): Promise<Page>
   const context = await browser.newContext({ ...device, permissions: ['camera'] });
   const page = await context.newPage();
   watch(page, who);
+  listen(page);
   await fakeCamera(page);
   return page;
 }
-
-/** Reads the clue a phone is showing for its own role. */
-const clue = async (page: Page, title: string) => (await page.locator('.mission', { hasText: title }).locator('.clues strong').allInnerTexts()).join(' ');
 
 // Driving nine browsers at once takes a while, most of it in the pages and not the game.
 test('two squads play a whole match by the classic rules, from sign-up to results', async ({ browser }) => {
@@ -50,6 +49,8 @@ test('two squads play a whole match by the classic rules, from sign-up to result
     await host.getByLabel('Deployment seconds').fill('60');
     // tests/e2e/hunt.spec.ts plays the live location game.
     await host.getByLabel(/^Live location game/).uncheck();
+    await expect(host.getByLabel(/^Camera shooter/)).not.toBeChecked();
+    await host.getByLabel(/^Camera shooter/).check();
     await host.getByLabel('Knockout seconds').fill('15');
     await host.getByRole('button', { name: 'Save rules' }).click();
     await expect(host.getByText('Rules saved')).toBeVisible();
@@ -147,21 +148,14 @@ test('two squads play a whole match by the classic rules, from sign-up to result
     await expect(owls.gunner.getByText('The operation is live').first()).toBeVisible();
   });
 
-  await test.step('a squad opens a vault by sharing clues', async () => {
+  await test.step('a squad cracks a safe by sharing facts', async () => {
     await owls.scout.waitForTimeout(5_100);
     for (const role of ROLES) await scan(owls[role], 's-atrium');
     await owls.scout.locator('.mission', { hasText: 'The front desk safe' }).getByRole('button', { name: 'Start mission' }).click();
-    const value: Record<string, string> = {};
-    for (const role of ROLES) {
-      await expect(owls[role].locator('.mission.active')).toBeVisible();
-      for (const [, glyph, digit] of (await clue(owls[role], 'The front desk safe')).matchAll(/([●■▲★]) = (\d)/g)) value[glyph!] = digit!;
-    }
-    expect(Object.keys(value)).toHaveLength(4);
+    const crew = ROLES.map((r) => owls[r]);
+    for (const page of crew) await expect(page.locator('.mission.active .arena')).toBeVisible();
     await shot(owls.decoder, 'phone-mission');
-    const order = (await owls.decoder.locator('.mission.active .prompt').innerText()).match(/[●■▲★]/g)!;
-    const form = owls.decoder.locator('.mission.active');
-    await form.getByLabel('Answer').fill(order.map((g) => value[g]).join(''));
-    await form.getByRole('button', { name: 'Submit' }).click();
+    await crack(owls.decoder, owls.decoder.locator('.mission.active'), crew, (v) => v.missions.find((x) => x.id === 'm-atrium-code')!, owls.decoder.locator('.mission.done', { hasText: 'The front desk safe' }));
     await expect(owls.gunner.getByText('“The front desk safe” complete').first()).toBeVisible();
   });
 
@@ -179,7 +173,7 @@ test('two squads play a whole match by the classic rules, from sign-up to result
       await expect(gunner.locator('.impact')).toContainText(i < 4 ? '−25' : 'is down');
       if (i === 1) await shot(gunner, 'phone-hit');
       await expect(gunner.locator('.magazine strong')).toHaveText(String(8 - i));
-      await expect(tigers.medic.locator('.vitals strong')).toHaveText(String(100 - i * 25));
+      await expect(tigers.medic.locator('.vitals strong.tabular')).toHaveText(String(100 - i * 25));
     }
     await expect(tigers.medic.getByRole('heading', { name: 'Knocked out' })).toBeVisible();
     await shot(tigers.medic, 'phone-down');
@@ -212,10 +206,10 @@ test('two squads play a whole match by the classic rules, from sign-up to result
 
   await test.step('the knocked-out player recovers', async () => {
     await expect(tigers.medic.getByRole('heading', { name: 'Knocked out' })).toHaveCount(0, { timeout: 60_000 });
-    await expect(tigers.medic.locator('.vitals strong')).toHaveText('50');
+    await expect(tigers.medic.locator('.vitals strong.tabular')).toHaveText('50');
     await tigers.medic.getByRole('button', { name: 'Treat' }).click();
     await tigers.medic.locator('.roster li', { hasText: '(you)' }).getByRole('button', { name: 'Heal' }).click();
-    await expect(tigers.medic.locator('.vitals strong')).toHaveText('100');
+    await expect(tigers.medic.locator('.vitals strong.tabular')).toHaveText('100');
     await shot(tigers.medic, 'phone-squad');
     await owls.gunner.getByRole('button', { name: 'Squad', exact: true }).click();
     await owls.gunner.getByRole('button', { name: 'Regroup on me' }).click();
@@ -242,7 +236,7 @@ test('two squads play a whole match by the classic rules, from sign-up to result
 
   await test.step('a phone that reloads or loses signal comes back to its place', async () => {
     await owls.medic.reload();
-    await expect(owls.medic.locator('.vitals strong')).toHaveText('100');
+    await expect(owls.medic.locator('.vitals strong.tabular')).toHaveText('100');
     await owls.medic.context().setOffline(true);
     await expect(owls.medic.getByText('Reconnecting')).toBeVisible({ timeout: 45_000 });
     await owls.medic.context().setOffline(false);
@@ -264,24 +258,19 @@ test('two squads play a whole match by the classic rules, from sign-up to result
     await host.getByRole('button', { name: 'Start finale', exact: true }).click();
     await expect(owls.gunner.getByRole('heading', { name: 'Shadow Core' })).toBeVisible();
     await owls.scout.waitForTimeout(5_100);
-    for (const role of ROLES) await scan(owls[role], 's-atrium');
-    const value: Record<string, number> = {};
-    for (const role of ROLES) {
-      for (const [, glyph, a, b] of (await clue(owls[role], 'Shadow Core')).matchAll(/([●■▲★]) = (\d)(?: \+ (\d))?/g)) value[glyph!] = Number(a) + Number(b ?? 0);
-    }
+    // Most of the squad is still checked in there from before.
+    for (const role of ROLES) if (!(await owls[role].locator('.mission.core .arena').count())) await scan(owls[role], 's-atrium');
+    const crew = ROLES.map((r) => owls[r]);
     const core = owls.decoder.locator('.mission.core');
+    for (const page of crew) await expect(page.locator('.mission.core .arena')).toBeVisible();
+    await playBoard(owls.decoder, core, crew, (v) => v.core!);
     await shot(owls.decoder, 'phone-core');
-    const order = (await core.locator('.prompt').innerText()).match(/[●■▲★]/g)!;
-    await core.getByLabel('Answer').fill(order.map((g) => value[g]).join(''));
     await core.getByRole('button', { name: 'Submit' }).click();
     for (const role of ['gunner', 'scout', 'medic'] as const) await owls[role].getByRole('button', { name: 'Link now' }).click();
-    await expect(core.getByText('Intercepted text')).toBeVisible();
-    const by = Number(/back by (\d+)/.exec(await clue(owls.scout, 'Shadow Core'))![1]);
-    const text = /text: (\w+)/.exec(await clue(owls.decoder, 'Shadow Core'))![1]!;
-    const word = [...text].map((c) => String.fromCharCode(((c.charCodeAt(0) - 65 - by + 26) % 26) + 65)).reverse().join('');
+    for (const page of crew) await expect(page.locator('.mission.core .arena')).toBeVisible();
     await expect(core.getByText('Tell The Boss. They enter the answer.')).toBeVisible();
     const final = owls.gunner.locator('.mission.core');
-    await final.getByLabel('Answer').fill(word);
+    await playBoard(owls.gunner, final, crew, (v) => v.core!);
     await final.getByRole('button', { name: 'Submit' }).click();
     await expect(owls.gunner.getByRole('heading', { name: 'Core captured' })).toBeVisible();
   });

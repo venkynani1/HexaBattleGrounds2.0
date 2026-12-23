@@ -51,7 +51,7 @@ function Command({ view }: { view: PlayerView }) {
         ))}
       </div>
       <p className="small soft">An order shows on every phone in your squad. When a puzzle is open, you can also spend {match.config.points.hint} points on a hint in Missions.</p>
-      {SHOOTER === 'gunner' && me.role === 'gunner' && <p className="small soft">You also carry the only weapon. Use Aim below.</p>}
+      {match.config.shooter && me.role === SHOOTER && <p className="small soft">You also carry the only weapon. Use Aim below.</p>}
     </>
   );
 }

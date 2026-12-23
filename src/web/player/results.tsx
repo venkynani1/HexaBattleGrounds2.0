@@ -21,13 +21,13 @@ export function Results({ view }: { view: PlayerView }) {
   const shared = row && board.filter((r) => r.rank === row.rank).length > 1;
   const stats: [string, number][] = [
     ['Stations visited', me.stats.stations], ['Missions', me.stats.missions],
-    ...(me.role === SHOOTER ? [['Hits', me.stats.hits], ['Knockouts', me.stats.knockouts], ['Shots', me.stats.shots]] as [string, number][] : []),
+    ...(match.config.shooter && me.role === SHOOTER ? [['Hits', me.stats.hits], ['Knockouts', me.stats.knockouts], ['Shots', me.stats.shots]] as [string, number][] : []),
     ...(me.role === 'medic' ? [['HP healed', me.stats.healed], ['Revives', me.stats.revives]] as [string, number][] : []),
     ['Times knocked out', me.stats.downs],
   ];
   return (
-    <main className="page">
-      <header className="stack">
+    <main className={`page results ${row?.rank === 1 ? 'won' : ''}`}>
+      <header className="stack finish">
         <p className="soft">Operation complete{match.config.practice && '. Practice match'}</p>
         {row && <p className="place">{row.rank === 1 ? (shared ? 'Shared win' : 'Winners') : `${ordinal(row.rank)}${shared ? ' (shared)' : ''}`}</p>}
         <p className="squad-number">{squadNumber(squad.number)}</p>

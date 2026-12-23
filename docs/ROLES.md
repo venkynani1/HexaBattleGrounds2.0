@@ -4,21 +4,21 @@ Every squad has one of each. A role that is taken cannot be chosen, switched to 
 
 | Role | Colour | Only this player can | Also responsible for |
 | --- | --- | --- | --- |
-| **The Boss**, commander | Gold | Shoot with the camera, send orders to the squad, buy hints with squad points, enter the final Core word | Watching mission progress, taking the squad selfie |
-| **The Stalker**, scout and intelligence | Cyan | Pulse for clues to hidden QR codes (for rivals under the classic rules), see the missions at stations nobody has visited, mark a target on every squad phone | The key to encrypted messages |
-| **The Hacker**, puzzle specialist | Purple | Enter decoded messages, override the lock after a wrong answer, use cipher keys | Piecing together everyone's clues |
+| **The Boss**, commander | Gold | Send orders to the squad, buy hints with squad points, enter the final Core code | Watching mission progress, taking the squad selfie |
+| **The Stalker**, scout and intelligence | Cyan | Pulse for clues to hidden QR codes (for rivals under the classic rules), see the missions at stations nobody has visited, mark a target on every squad phone | Their part of every squad challenge |
+| **The Hacker**, puzzle specialist | Purple | Enter the squad's tries in code breakers, override the lock after a wrong answer, use cipher keys | Piecing together everyone's clues |
 | **The Clutch**, support and recovery | Green | Heal, revive, run recovery missions, use medkits | The squad's health overview |
 
 When a player is missing, or offline for three minutes, the others may take over their orders, hints, targets, answers, supplies and recovery
-missions. Shooting, pulsing, healing, reviving and overriding are never taken over.
+missions. Pulsing, healing, reviving and overriding are never taken over.
 
 ## Which missions need whom
 
 | For | Missions |
 | --- | --- |
-| Anyone | Courier route, local knowledge, open broadcast, supply drops |
-| Particular roles | Encrypted message (The Hacker and The Stalker), specialist tasks (one each), recovery mission (The Clutch) |
-| The whole squad | Team vault, signal gap, switchboard, the Core |
+| Anyone, first one to finish | Power grid, blackout, courier route, local knowledge, open broadcast, supply drops |
+| A particular role | Recovery mission (The Clutch) |
+| The whole squad | Laser vault, code breaker, echo chamber, camera run, line-up, broken display, the Core. Each phone shows a different part. |
 
 ## Costs and limits
 
@@ -29,5 +29,5 @@ minutes. Health belongs to each player. The Clutch sees the squad's total, but t
 ## For developers
 
 The database, saved matches and commands use the ids `gunner`, `scout`, `decoder` and `medic`, in that order. They must not change. Names, texts and
-abilities are in `ROLE_INFO` in `src/shared/constants.ts`, and `SHOOTER` there decides who carries the camera shooter. The artwork is in
+abilities are in `ROLE_INFO` in `src/shared/constants.ts`, and `SHOOTER` there decides who carries the camera shooter when a match switches it on. The artwork is in
 `src/web/ui/role-art.tsx`. Matches saved by earlier versions load with their players, roles and scores: see `tests/unit/roles.test.ts`.

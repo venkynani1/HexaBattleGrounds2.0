@@ -1,3 +1,4 @@
+import type { Board, Try } from './boards.ts';
 import { z } from 'zod';
 import type { Building, Point } from './campus.ts';
 import { ITEMS, ORDERS, ROLES, WORLD_EVENTS } from './constants.ts';
@@ -131,14 +132,20 @@ export interface StationView {
 
 export interface ZoneStateView { open: boolean; closesAt: number | null }
 
-export interface MissionView {
+/** What one player may see of a running puzzle. `intel` is read together with the board. */
+export interface PuzzleView { shared: string; board: Board | null; parts: { role: Role; text: string; intel: number[] }[] }
+
+export interface MissionView extends PuzzleView {
   id: string; type: MissionType; title: string; brief: string; points: number; minPresent: number;
   timeLimitSec: number; status: 'available' | 'active' | 'done' | 'failed';
   deadline: number | null; lockedUntil: number; retryAt: number | null;
-  shared: string; parts: { role: Role; text: string }[]; hint: string;
+  hint: string;
   /** How many more characters of the answer a hint could reveal. */
   hintsLeft: number;
-  submitRole: Role | null; canSubmit: boolean; solvedRoles: Role[];
+  submitRole: Role | null; /** This player is checked in where the mission is. */
+  here: boolean; canSubmit: boolean;
+  /** Code breaker: every try so far. */
+  tries: Try[];
   route: { label: string; done: boolean }[];
 }
 
@@ -195,10 +202,10 @@ export interface PlayerView {
   drops: { id: string; stationId: string; label: string; until: number; left: number; claimed: boolean }[];
   pulse: { until: number; zones: { zoneId: string; count: number }[] } | null;
   signals: number | null;
-  core: {
+  core: (PuzzleView & {
     stage: 'breach' | 'sync' | 'decode' | 'captured'; here: boolean; stationLabels: string[]; present: number; needed: number;
-    shared: string; parts: { role: Role; text: string }[]; hint: string; hintsLeft: number; submitRole: Role | null; canSubmit: boolean; lockedUntil: number; synced: string[]; syncUntil: number | null; place: number | null; award: number | null;
-  } | null;
+    hint: string; hintsLeft: number; submitRole: Role | null; canSubmit: boolean; lockedUntil: number; synced: string[]; syncUntil: number | null; place: number | null; award: number | null;
+  }) | null;
 }
 
 export interface PlayerStats { shots: number; hits: number; knockouts: number; downs: number; healed: number; revives: number; missions: number; stations: number }

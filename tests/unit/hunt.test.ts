@@ -36,7 +36,7 @@ const complete = (w: World, squadId: string, count: number) => {
   for (const m of w.engine.content.campus.missions) {
     if (done.size >= count || done.has(m.checkpointId) || !m.enabled) continue;
     done.add(m.checkpointId);
-    squad.missions[m.id] = { status: 'done', puzzle: null, startedAt: 0, deadline: null, attempts: 0, lockedUntil: 0, retryAt: null, hint: '', solvedRoles: [], progress: 0 };
+    squad.missions[m.id] = { status: 'done', puzzle: null, startedAt: 0, deadline: null, attempts: 0, lockedUntil: 0, retryAt: null, hint: '', progress: 0 };
   }
 };
 const closingStation = (w: World) => w.engine.content.campus.checkpoints.find((c) => w.engine.zoneOf(c).closesAtRing === 1)!;
@@ -244,8 +244,7 @@ describe('the pass', () => {
     for (const r of ROLES) w.scan(a[r], def.checkpointId);
     w.do(a.scout, { type: 'mission.start', missionId: id! });
     const puzzle = missions[id!]!.puzzle!;
-    if (puzzle.roleAnswers) for (const r of ROLES) w.do(a[r], { type: 'mission.submit', missionId: id!, answer: puzzle.roleAnswers[r] });
-    else w.do(a[puzzle.submitRole ?? 'decoder'], { type: 'mission.submit', missionId: id!, answer: puzzle.answers[0]! });
+    w.do(a[puzzle.submitRole ?? 'decoder'], { type: 'mission.submit', missionId: id!, answer: puzzle.answers[0]! });
     const pass = w.view(a.medic).squad.pass!;
     expect(pass).toMatchObject({ solved: 2, scanned: false });
     expect(pass.code).toHaveLength(8);

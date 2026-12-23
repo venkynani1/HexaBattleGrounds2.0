@@ -2,7 +2,7 @@ import { ROLES } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { MissionDef } from '../../shared/campus.ts';
 import { WORLD_EVENT_INFO } from '../../shared/constants.ts';
-import type { CampusView, HostView, MissionView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
+import type { CampusView, HostView, MissionView, PuzzleView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
 import type { Engine } from './engine.ts';
 import { challengeDue, circleView, exactPlace, isOutside, knows, publicName, solvedQrs, whereIs } from './hunt.ts';
 import { limitOf, maySubmit } from './missions.ts';
@@ -46,9 +46,11 @@ const clockView = (e: Engine): PlayerView['clock'] => ({
 const zoneStates = (e: Engine): Record<string, ZoneStateView> =>
   Object.fromEntries(e.zones().filter((z) => z.kind === 'play').map((z) => [z.id, { open: e.zoneOpen(z), closesAt: e.zoneClosesAt(z) }]));
 
-/** A player's own part, plus the parts of roles nobody in the squad can currently play. */
-function partsFor(e: Engine, p: Player, squad: Squad, puzzle: Puzzle): { role: Role; text: string }[] {
-  return ROLES.filter((r) => puzzle.parts[r] && (r === p.role || e.roleAbsent(squad.id, r))).map((role) => ({ role, text: puzzle.parts[role]! }));
+/** The board, a player's own part of it, and the parts of roles nobody in the squad can currently play. */
+function puzzleView(e: Engine, p: Player, squad: Squad, puzzle: Puzzle | null): PuzzleView {
+  if (!puzzle) return { shared: '', board: null, parts: [] };
+  const mine = ROLES.filter((r) => puzzle.parts[r] && (r === p.role || e.roleAbsent(squad.id, r)));
+  return { shared: puzzle.shared, board: puzzle.board ?? null, parts: mine.map((role) => ({ role, text: puzzle.parts[role]!, intel: puzzle.intel?.[role] ?? [] })) };
 }
 
 function missionView(e: Engine, p: Player, squad: Squad, def: MissionDef, here: boolean): MissionView {
@@ -56,15 +58,13 @@ function missionView(e: Engine, p: Player, squad: Squad, def: MissionDef, here: 
   const active = m?.status === 'active';
   const puzzle = active ? m.puzzle : null;
   const relay = def.type === 'relay' && active;
-  const ownTaskOpen = !puzzle?.roleAnswers || !m!.solvedRoles.includes(p.role) || ROLES.some((r) => !m!.solvedRoles.includes(r) && e.roleAbsent(squad.id, r));
   return {
     id: def.id, type: def.type, title: def.title, brief: def.brief, points: def.points,
     minPresent: e.minPresent(squad.id, def.minPresent), timeLimitSec: limitOf(def),
     status: m?.status ?? 'available', deadline: m?.deadline ?? null, lockedUntil: m?.lockedUntil ?? 0, retryAt: m?.retryAt ?? null,
-    shared: puzzle?.shared ?? '', parts: puzzle ? partsFor(e, p, squad, puzzle) : [], hint: m?.hint ?? '',
+    ...puzzleView(e, p, squad, puzzle), here, hint: m?.hint ?? '', tries: puzzle ? (m?.tries ?? []) : [],
     hintsLeft: m && puzzle ? hintsLeft(m) : 0,
-    submitRole: puzzle?.submitRole ?? null, canSubmit: Boolean(here && puzzle && ownTaskOpen && maySubmit(e, p, squad, puzzle.submitRole)),
-    solvedRoles: m?.solvedRoles ?? [],
+    submitRole: puzzle?.submitRole ?? null, canSubmit: Boolean(here && puzzle && maySubmit(e, p, squad, puzzle.submitRole)),
     route: relay ? def.route.map((id, i) => ({ label: routeName(e, squad, id), done: i < m.progress })) : [],
   };
 }
@@ -114,10 +114,10 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
       reloadUntil: p.reloadUntil, skillAt: p.skillAt, reviveAt: p.reviveAt, pulseAt: p.pulseAt, recoverAt: p.recoverAt,
       recovery: p.recovery && { prompt: p.recovery.prompt, retryAt: p.recovery.retryAt, used: p.recovery.used },
       protectedUntil: p.protectedUntil,
-      presence: here && { stationId: here.station.id, zoneId: here.zone.id, label: here.station.label, until: here.until, combat: here.zone.combat },
+      presence: here && { stationId: here.station.id, zoneId: here.zone.id, label: here.station.label, until: here.until, combat: here.zone.combat && s.config.shooter },
       sharing: p.sharing ?? false, mustShare: e.mustShare(p), zoneHitAt: p.zoneHitAt ?? null,
       nextStationAt: p.nextStationAt, badgeNumber: p.badgeTag ? (e.content.badgeTags[p.badgeTag] ?? null) : null,
-      exposed: Boolean(here?.zone.combat && e.playing && p.hp > 0), stats: p.stats,
+      exposed: Boolean(s.config.shooter && here?.zone.combat && e.playing && p.hp > 0), stats: p.stats,
     },
     squad: {
       id: squad.id, number: squad.number ?? 0, name: squad.name, code: squad.code, score: squad.score, spawnId: squad.spawnId,
@@ -173,7 +173,7 @@ function coreView(e: Engine, p: Player, squad: Squad): PlayerView['core'] {
   return {
     stage: core.stage, here: Boolean(e.presence(p)?.zone.core),
     stationLabels: e.openStations().map((c) => c.label), present: presentAtCore(e, squad), needed: coreNeeded(e, squad),
-    shared: coding ? core.puzzle.shared : '', parts: coding ? partsFor(e, p, squad, core.puzzle) : [], 
+    ...puzzleView(e, p, squad, coding ? core.puzzle : null),
     hint: core.hint ?? '', hintsLeft: coding ? hintsLeft(core) : 0, submitRole: coding ? core.puzzle.submitRole : null,
     canSubmit: coding && maySubmit(e, p, squad, core.puzzle.submitRole), lockedUntil: core.lockedUntil,
     synced: core.stage === 'sync' ? Object.keys(core.synced) : [],

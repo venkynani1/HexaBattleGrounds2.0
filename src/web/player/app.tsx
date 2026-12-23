@@ -5,7 +5,7 @@ import { Button } from '../ui/common.tsx';
 import { useWakeLock } from '../lib/wake-lock.ts';
 import { Down } from './down.tsx';
 import { Game } from './game.tsx';
-import { Join } from './join.tsx';
+import { Join, Logo } from './join.tsx';
 import { Lobby } from './lobby.tsx';
 import { useLiveLocation } from './location.ts';
 import { Results } from './results.tsx';
@@ -33,6 +33,7 @@ export function App() {
       {view?.me && !online && <p className="offline" role="status">Reconnecting. The match goes on, and your place is safe.</p>}
       {view?.clock.paused && status !== 'ended' && <Stopped emergency={view.clock.emergency} message={view.clock.pauseMessage} />}
       {view && !view.clock.paused && view.me?.recoverAt !== null && (status === 'live' || status === 'finale') && <Down view={view} />}
+      <Splash />
       <Toasts />
     </>
   );
@@ -42,7 +43,7 @@ function Connecting() {
   const signOut = useStore((s) => s.signOut);
   return (
     <main className="page centred">
-      <span className="plate"><Icon name="eye" size={40} /></span>
+      <Logo />
       <h2>Finding your match</h2>
       <p className="soft">This needs a connection to the game server.</p>
       <Button kind="quiet" onClick={() => signOut('')}>Leave and join again</Button>
@@ -58,6 +59,13 @@ function Stopped({ emergency, message }: { emergency: boolean; message: string }
       <p>{emergency ? message : 'The Game Master has paused the match. Stay where you are. No time is being lost.'}</p>
     </div>
   );
+}
+
+/** The big moments, over everything but the camera and the emergency stop. It never blocks a tap. */
+function Splash() {
+  const splash = useStore((s) => s.splash);
+  if (!splash) return null;
+  return <div key={splash.id} className={`splash ${splash.tone}`} role="status"><strong>{splash.title}</strong><p>{splash.text}</p></div>;
 }
 
 function Toasts() {

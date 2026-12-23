@@ -17,8 +17,28 @@ const RECOVERY_BONUS_MS = 15_000;
  * Every check happens here, on the server. The phone only reports which badge its camera saw. An accepted shot
  * always costs a round, hit or miss, so firing blindly is never free.
  */
+/** A shield takes damage first. Returns the health that was really lost. */
+export function wound(p: Player, damage: number): number {
+  const taken = Math.min(p.hp, Math.max(0, damage - p.shield));
+  p.shield = Math.max(0, p.shield - damage);
+  p.hp -= taken;
+  return taken;
+}
+
+/** What a challenge takes from a player when it goes wrong. */
+export function penalise(e: Engine, p: Player, damage: number): number {
+  if (p.hp <= 0 || damage === 0) return 0;
+  const taken = wound(p, damage);
+  if (p.hp === 0) {
+    fallDown(e, p);
+    e.emit({ playerId: p.id }, 'down', 'That challenge knocked you out. Stay where you are until you recover', 'bad');
+  } else if (taken) e.emit({ playerId: p.id }, 'hurt', `You lost ${taken} HP`, 'bad');
+  return taken;
+}
+
 export function fire(e: Engine, p: Player, squad: Squad, badge: string | undefined): FireResult {
   const { config } = e.state;
+  must(config.shooter, 'no_shooter', 'There is no shooting in this match');
   e.requireRole(p, SHOOTER);
   e.requireActive(p);
   const here = e.requirePresence(p);

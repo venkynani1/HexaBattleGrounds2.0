@@ -25,10 +25,10 @@ describe('squads and roles', () => {
     expect(w.view(scout.id).me.role).toBe('medic');
   });
 
-  it('refuses duplicate names, unknown codes and a 26th squad', () => {
+  it('refuses duplicate names, unknown codes and a 41st squad', () => {
     const w = new World();
-    for (let i = 0; i < 25; i++) w.squad(`Squad ${i}`);
-    expect(Object.keys(w.engine.state.players)).toHaveLength(100);
+    for (let i = 0; i < 40; i++) w.squad(`Squad ${i}`);
+    expect(Object.keys(w.engine.state.players)).toHaveLength(160);
     expect(errorCode(() => join(w, 'New', 'scout', { mode: 'create', name: 'One more' }))).toBe('full');
     expect(errorCode(() => join(w, 'squad 0 SCOUT', 'scout', { mode: 'create', name: 'X' }))).toBe('name_taken');
     expect(errorCode(() => join(w, 'New', 'scout', { mode: 'join', code: 'ZZZZZZ' }))).toBe('no_squad');
@@ -63,7 +63,7 @@ describe('starting a match', () => {
 
   it('spreads spawns evenly across spawn stations', () => {
     const w = new World();
-    for (let i = 0; i < 25; i++) w.squad(`Squad ${i}`);
+    for (let i = 0; i < 35; i++) w.squad(`Squad ${i}`);
     w.host({ type: 'start' });
     const counts = new Map<string, number>();
     for (const s of Object.values(w.engine.state.squads)) counts.set(s.spawnId!, (counts.get(s.spawnId!) ?? 0) + 1);

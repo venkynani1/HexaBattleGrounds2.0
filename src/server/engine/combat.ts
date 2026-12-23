@@ -1,3 +1,4 @@
+import { SHOOTER } from '../../shared/constants.ts';
 import type { FireResult } from '../../shared/protocol.ts';
 import type { Engine } from './engine.ts';
 import { LIVE_PREFIX, readLiveBadge, stripPrefix, TAG_PREFIX } from './ids.ts';
@@ -17,7 +18,7 @@ const RECOVERY_BONUS_MS = 15_000;
  */
 export function fire(e: Engine, p: Player, squad: Squad, badge: string | undefined): FireResult {
   const { config } = e.state;
-  e.requireRole(p, 'gunner');
+  e.requireRole(p, SHOOTER);
   e.requireActive(p);
   const here = e.requirePresence(p);
   must(here.zone.combat, 'no_combat', `Combat is off in ${here.zone.name}`);
@@ -89,7 +90,7 @@ function knockOut(e: Engine, p: Player, squad: Squad, target: Player): void {
 }
 
 export function reload(e: Engine, p: Player): unknown {
-  e.requireRole(p, 'gunner');
+  e.requireRole(p, SHOOTER);
   e.requireActive(p);
   must(p.reloadUntil <= e.clock, 'reloading', 'Already reloading');
   must(p.ammo < e.state.config.ammo, 'full_ammo', 'The magazine is full');

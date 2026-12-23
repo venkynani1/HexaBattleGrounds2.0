@@ -8,13 +8,13 @@ import { command } from './store.ts';
 type NumberKey = { [K in keyof GameConfig]: GameConfig[K] extends number ? K : never }[keyof GameConfig];
 const GROUPS: { title: string; fields: [NumberKey, string][] }[] = [
   { title: 'Combat', fields: [['maxHp', 'Full health'], ['ammo', 'Rounds in a magazine'], ['damage', 'Damage per hit'], ['fireCooldownSec', 'Seconds between shots'], ['reloadSec', 'Reload seconds']] },
-  { title: 'Recovery', fields: [['recoverySec', 'Knockout seconds'], ['recoveryHp', 'Health on return'], ['protectionSec', 'Protected seconds on return'], ['healAmount', 'Medic heals up to'], ['healCooldownSec', 'Seconds between heals'], ['reviveCooldownSec', 'Seconds between revives']] },
+  { title: 'Recovery', fields: [['recoverySec', 'Knockout seconds'], ['recoveryHp', 'Health on return'], ['protectionSec', 'Protected seconds on return'], ['healAmount', 'The Clutch heals up to'], ['healCooldownSec', 'Seconds between heals'], ['reviveCooldownSec', 'Seconds between revives'], ['supportHeal', 'Recovery mission heals each'], ['supportCooldownSec', 'Seconds between recovery missions']] },
   { title: 'Stations', fields: [['presenceSec', 'Seconds a check-in lasts'], ['minTravelSec', 'Minimum seconds between stations'], ['badgeRotationSec', 'Seconds a live badge lasts']] },
-  { title: 'Finale and events', fields: [['ringWarningSec', 'Seconds of warning before a closure'], ['finalePercent', 'Finale starts at % of play'], ['finaleMinPresent', 'People needed at the Core'], ['syncWindowSec', 'Seconds to synchronise'], ['eventEverySec', 'Seconds between surprise events'], ['eventLengthSec', 'Seconds an event lasts'], ['supplyClaims', 'Squads per supply drop']] },
+  { title: 'Finale and events', fields: [['ringWarningSec', 'Seconds of warning before a closure'], ['finalePercent', 'Finale starts at % of play'], ['finaleMinPresent', 'People needed at the Core'], ['syncWindowSec', 'Seconds to synchronise'], ['overrideCooldownSec', 'Seconds between lock overrides'], ['eventEverySec', 'Seconds between surprise events'], ['eventLengthSec', 'Seconds an event lasts'], ['supplyClaims', 'Squads per supply drop']] },
 ];
 const POINTS: [keyof GameConfig['points'], string][] = [
   ['deployment', 'Each player deployed on time'], ['checkIn', 'Squad’s first visit to a station'], ['knockout', 'Knockout'], ['supply', 'Supply drop'],
-  ['broadcast', 'Open broadcast'], ['coreFirst', 'First to capture the Core'], ['coreStep', 'Less for each later squad'], ['coreMinimum', 'Least for capturing the Core'],
+  ['broadcast', 'Open broadcast'], ['hint', 'Cost of a hint'], ['coreFirst', 'First to capture the Core'], ['coreStep', 'Less for each later squad'], ['coreMinimum', 'Least for capturing the Core'],
 ];
 
 export function Rules({ view }: { view: HostView }) {
@@ -49,6 +49,9 @@ export function Rules({ view }: { view: HostView }) {
           {g.fields.map(([key, name]) => <div key={key} className="field"><label htmlFor={key}>{name}</label><input id={key} type="number" min="0" value={config[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></div>)}
         </div></fieldset>
       ))}
+      <fieldset disabled={locked}><legend>LinkedIn post</legend>
+        <div className="field"><label htmlFor="post-tags">Names, pages and hashtags to add at the end</label><textarea id="post-tags" value={config.postTags} onChange={(e) => set({ postTags: e.target.value })} maxLength={400} placeholder="@Company Page #Teamwork" /><span className="small soft">After a match, each player gets a ready-made post to share. They can edit it first.</span></div>
+      </fieldset>
       <fieldset disabled={locked}><legend>Points</legend><div className="rule-grid">
         {POINTS.map(([key, name]) => <div key={key} className="field"><label htmlFor={key}>{name}</label><input id={key} type="number" min="0" value={config.points[key]} onChange={(e) => set({ points: { ...config.points, [key]: Number(e.target.value) } })} /></div>)}
       </div></fieldset>

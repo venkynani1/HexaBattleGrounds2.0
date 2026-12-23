@@ -117,7 +117,7 @@ async function play(squad: Bot[], codes: Record<string, string>): Promise<void> 
     await wait(300);
     if (status === 'finale') {
       const answer = solve(squad, (b) => b.view.core);
-      if (answer) await by.decoder.send({ type: 'core.submit', answer });
+      if (answer) await (by.scout.view.core?.stage === 'decode' ? by.gunner : by.decoder).send({ type: 'core.submit', answer });
       await wait(400);
       if (by.scout.view.core?.stage === 'sync') await Promise.all(squad.map((b) => b.send({ type: 'core.sync' })));
     } else {

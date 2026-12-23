@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { ROLE_INFO, ROLES } from '../../shared/constants.ts';
+import { ROLES } from '../../shared/constants.ts';
 import type { PlayerView } from '../../shared/protocol.ts';
 import { Button, Qr, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { squadNumber } from '../lib/names.ts';
+import { Formation } from './roles.tsx';
+import { SquadPhoto } from './photo.tsx';
 import { Scanner } from './scanner.tsx';
 import { send, useStore } from './store.ts';
 
@@ -28,23 +31,14 @@ export function Lobby({ view }: { view: PlayerView }) {
     <main className="page">
       <header className="stack">
         <p className="soft">{match.campusName}{match.config.practice && '. Practice match'}</p>
+        <p className="squad-number">{squadNumber(squad.number)}</p>
         <h1>{squad.name}</h1>
         {match.sampleCampus && <p className="banner">This is the built-in sample campus, not a real place.</p>}
       </header>
 
-      <ul className="roster">
-        {ROLES.map((r) => {
-          const m = squad.members.find((x) => x.role === r);
-          return (
-            <li key={r} className={`role-${r} ${m ? '' : 'empty'}`}>
-              <span className="role-mark"><Icon name={r} /></span>
-              <span className="grow"><strong>{m ? m.name : 'Open'}{m?.id === me.id && ' (you)'}</strong><span className="small soft">{ROLE_INFO[r].name}</span></span>
-              {m ? <span className={`small ${m.ready ? 'good' : 'soft'}`}>{!m.online ? 'Offline' : m.ready ? 'Ready' : 'Not ready'}</span>
-                : <Button kind="quiet" className="small" onClick={() => send({ type: 'role', role: r })}>Switch to this</Button>}
-            </li>
-          );
-        })}
-      </ul>
+      <Formation members={squad.members} me={me.id} onSwitch={(role) => send({ type: 'role', role })} />
+
+      <SquadPhoto view={view} />
 
       {missing.length > 0 && (
         <section className="invite">

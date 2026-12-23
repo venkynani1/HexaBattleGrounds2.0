@@ -4,7 +4,8 @@ import type { GameConfig } from '../shared/config.ts';
 import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PlayerCommand, PlayerView } from '../shared/protocol.ts';
 import type { Repo } from './db/repo.ts';
 import { createMatch, Engine, newPlayer, newSquad } from './engine/engine.ts';
-import { newSecret } from './engine/ids.ts';
+import { newId, newSecret } from './engine/ids.ts';
+import { checkPhotographer, clearPhoto, setPhoto } from './engine/photo.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
 import { campusView, hostView, playerView } from './engine/view.ts';
@@ -39,7 +40,7 @@ export interface Connection { link: PlayerLink; sent: Map<string, string> }
 export function nextMatch(old: MatchState, rules: GameConfig, keepSquads: boolean, content: MatchContent): Engine {
   const next = new Engine(createMatch(rules), content);
   if (!keepSquads) return next;
-  for (const squad of Object.values(old.squads)) next.state.squads[squad.id] = { ...newSquad(squad.name), id: squad.id, code: squad.code };
+  for (const squad of Object.values(old.squads)) next.state.squads[squad.id] = { ...newSquad(squad.name, squad.number!), id: squad.id, code: squad.code, photo: squad.photo ?? null };
   for (const p of Object.values(old.players)) {
     next.state.players[p.id] = {
       ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, online: p.online, offlineSince: p.online ? null : 0,
@@ -208,6 +209,34 @@ export class MatchService {
     return out;
   }
 
+  /** Makes a change that does not come from a phone's or the host's socket, and saves it before answering. */
+  protected async mutate<T>(run: (engine: Engine) => T): Promise<T> {
+    this.engine.tick(this.now());
+    const out = run(this.engine);
+    this.changed();
+    await this.save();
+    return out;
+  }
+
+  /** The picture is stored first, so that a phone never hears of one it cannot load. */
+  async setPhoto(playerId: string, bytes: Buffer): Promise<void> {
+    const { squadId } = this.engine.player(playerId);
+    checkPhotographer(this.engine, playerId);
+    const id = newId();
+    await this.repo.addPhoto(id, this.engine.state.id, squadId, bytes);
+    try {
+      await this.mutate((e) => setPhoto(e, playerId, id));
+    } catch (error) {
+      await this.repo.dropPhotos(squadId, this.engine.state.squads[squadId]?.photo?.id ?? null);
+      throw error;
+    }
+    await this.repo.dropPhotos(squadId, id);
+  }
+  async removePhoto(squadId: string, by: string): Promise<void> {
+    await this.mutate((e) => clearPhoto(e, squadId, by));
+    await this.repo.dropPhotos(squadId, null);
+  }
+
   /** Opens the next lobby. */
   async newMatch(keepSquads: boolean, config: unknown): Promise<{ code: string }> {
     const old = this.engine.state;
@@ -219,7 +248,7 @@ export class MatchService {
     const next = nextMatch(old, rules, keepSquads, await this.freshContent());
     this.results = null;
     await this.repo.createMatch(next.state);
-    if (keepSquads) await this.repo.movePlayerSessions(old.id, next.state.id);
+    if (keepSquads) await this.repo.moveToMatch(old.id, next.state.id);
     this.engine = next;
     this.pending = [];
     if (keepSquads) this.sendCampus();

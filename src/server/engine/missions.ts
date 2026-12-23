@@ -1,5 +1,5 @@
 import type { MissionDef } from '../../shared/campus.ts';
-import { ROLES, ROLE_INFO } from '../../shared/constants.ts';
+import { ROLES, ROLE_INFO, SHOOTER } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
 import { makePuzzle, matches } from './puzzles.ts';
@@ -56,11 +56,11 @@ export function submit(e: Engine, p: Player, squad: Squad, missionId: string, an
     if (!matches([puzzle.roleAnswers[task]], answer)) return wrong(e, m);
     m.solvedRoles.push(task);
     if (m.solvedRoles.length < ROLES.length) {
-      e.emit({ squadId: squad.id }, 'mission.part', `${p.name} finished the ${ROLE_INFO[task].name} task`, 'good');
+      e.emit({ squadId: squad.id }, 'mission.part', `${p.name} finished ${ROLE_INFO[task].name}’s task`, 'good');
       return { note: 'Correct', correct: true };
     }
   } else {
-    must(maySubmit(e, p, squad, puzzle.submitRole), 'wrong_role', `The ${ROLE_INFO[puzzle.submitRole ?? 'decoder'].name} enters this answer`);
+    must(maySubmit(e, p, squad, puzzle.submitRole), 'wrong_role', `${ROLE_INFO[puzzle.submitRole ?? 'decoder'].name} enters this answer`);
     if (!matches(puzzle.answers, answer)) return wrong(e, m);
   }
   return { note: complete(e, squad, def, m, p), correct: true };
@@ -87,7 +87,7 @@ function complete(e: Engine, squad: Squad, def: MissionDef, m: SquadMission, p: 
   // Clearing a mission also resupplies the people who were there to do it.
   for (const member of e.present(squad.id, def.checkpointId)) {
     member.hp = Math.min(e.state.config.maxHp, member.hp + 20);
-    if (member.role === 'gunner') member.ammo = e.state.config.ammo;
+    if (member.role === SHOOTER) member.ammo = e.state.config.ammo;
   }
   const note = `“${def.title}” complete. +${points}${doubled ? ' (double points)' : ''}`;
   e.emit({ squadId: squad.id }, 'mission.done', note, 'good', { missionId: def.id, points, playerId: p?.id });
@@ -118,12 +118,4 @@ export function advanceRelays(e: Engine, squad: Squad, stationId: string): strin
     else notes.push(complete(e, squad, def, m, null));
   }
   return notes;
-}
-
-export function revealHint(squad: Squad, missionId?: string): string {
-  const m = missionId ? squad.missions[missionId] : Object.values(squad.missions).find((x) => x.status === 'active' && x.puzzle?.answers.length && !x.hint);
-  must(m?.status === 'active' && m.puzzle?.answers[0], 'no_mission', 'Open a code mission first');
-  must(!m.hint, 'has_hint', 'You already have a hint for this mission');
-  m.hint = `The answer starts with ${m.puzzle.answers[0][0]!.toUpperCase()}`;
-  return m.hint;
 }

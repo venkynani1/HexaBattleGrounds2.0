@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Building, Point } from './campus.ts';
-import { ITEMS, ROLES, WORLD_EVENTS } from './constants.ts';
+import { ITEMS, ORDERS, ROLES, WORLD_EVENTS } from './constants.ts';
 import type { ItemKind, MatchStatus, MissionType, Role, WorldEventKind } from './constants.ts';
 import type { GameConfig } from './config.ts';
 
@@ -43,6 +43,13 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('recover'), answer: z.string().trim().min(1).max(20) }),
   z.object({ type: z.literal('pulse') }),
   z.object({ type: z.literal('item'), item: z.enum(ITEMS), targetId: id.optional(), missionId: id.optional() }),
+  z.object({ type: z.literal('order'), order: z.enum(ORDERS) }),
+  z.object({ type: z.literal('mark'), stationId: id.nullable() }),
+  /** Without a mission id, this is about the Shadow Core. */
+  z.object({ type: z.literal('hint'), missionId: id.optional() }),
+  z.object({ type: z.literal('override') }),
+  z.object({ type: z.literal('support.start') }),
+  z.object({ type: z.literal('support.submit'), answer: z.string().trim().min(1).max(60) }),
   z.object({ type: z.literal('drop.claim'), dropId: id }),
   z.object({ type: z.literal('broadcast'), answer: z.string().trim().min(1).max(60) }),
   z.object({ type: z.literal('core.submit'), answer: z.string().trim().min(1).max(60) }),
@@ -97,7 +104,7 @@ export interface CampusView {
 
 export interface StationView {
   id: string; open: boolean; visited: boolean; spawn: boolean;
-  /** Mission titles, known once the squad has been there, or if the player is a Scout. */
+  /** Mission titles, known once the squad has been there, or if the player is The Stalker. */
   missions: { title: string; type: MissionType; points: number; done: boolean }[] | null;
   drop: boolean;
 }
@@ -109,6 +116,8 @@ export interface MissionView {
   timeLimitSec: number; status: 'available' | 'active' | 'done' | 'failed';
   deadline: number | null; lockedUntil: number; retryAt: number | null;
   shared: string; parts: { role: Role; text: string }[]; hint: string;
+  /** How many more characters of the answer a hint could reveal. */
+  hintsLeft: number;
   submitRole: Role | null; canSubmit: boolean; solvedRoles: Role[];
   route: { label: string; done: boolean }[];
 }
@@ -132,7 +141,19 @@ export interface PlayerView {
     nextStationAt: number; badgeNumber: number | null; exposed: boolean;
     stats: PlayerStats;
   };
-  squad: { id: string; name: string; code: string; score: number; members: MemberView[]; items: { kind: ItemKind; count: number }[]; spawnId: string | null };
+  squad: {
+    id: string; number: number; name: string; code: string; score: number; members: MemberView[]; items: { kind: ItemKind; count: number }[]; spawnId: string | null;
+    /** Roles that nobody can play right now. The others stand in for them where the rules allow it. */
+    absent: Role[];
+    order: { text: string; by: string; at: number } | null;
+    marked: string | null;
+    photo: { id: string; by: string } | null;
+    canPhoto: boolean;
+  };
+  /** The Boss's overview of the whole operation. */
+  progress: { done: number; active: number; failed: number; visited: number; openStations: number } | null;
+  /** The Clutch's recovery mission. */
+  support: { prompt: string | null; retryAt: number; readyAt: number } | null;
   stations: StationView[];
   zones: Record<string, ZoneStateView>;
   missions: MissionView[];
@@ -142,7 +163,7 @@ export interface PlayerView {
   signals: number | null;
   core: {
     stage: 'breach' | 'sync' | 'decode' | 'captured'; here: boolean; stationLabels: string[]; present: number; needed: number;
-    shared: string; parts: { role: Role; text: string }[]; lockedUntil: number; synced: string[]; syncUntil: number | null; place: number | null; award: number | null;
+    shared: string; parts: { role: Role; text: string }[]; hint: string; hintsLeft: number; submitRole: Role | null; canSubmit: boolean; lockedUntil: number; synced: string[]; syncUntil: number | null; place: number | null; award: number | null;
   } | null;
 }
 
@@ -156,7 +177,7 @@ export interface HostView {
   match: PlayerView['match'];
   clock: ClockView;
   board: BoardRow[];
-  squads: { id: string; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string }[];
+  squads: { id: string; number: number; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string; photo: string | null }[];
   players: HostPlayerView[];
   stations: { id: string; label: string; zoneId: string; enabled: boolean; open: boolean; players: number }[];
   zones: Record<string, ZoneStateView>;

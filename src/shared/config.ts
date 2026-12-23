@@ -22,6 +22,11 @@ export const GameConfigSchema = z
     healAmount: int(5, 100, 50),
     healCooldownSec: int(5, 180, 45),
     reviveCooldownSec: int(5, 180, 30),
+    /** The Clutch's recovery mission: health for each squad member at the station, and the wait before the next one. */
+    supportHeal: int(5, 100, 30),
+    supportCooldownSec: int(30, 900, 240),
+    /** The wait between The Hacker's lock overrides. */
+    overrideCooldownSec: int(30, 900, 120),
     protectionSec: int(0, 60, 10),
 
     /** How long one check-in proves that a player is at a station. */
@@ -42,6 +47,9 @@ export const GameConfigSchema = z
     eventLengthSec: int(20, 900, 240),
     supplyClaims: int(1, 10, 3),
 
+    /** Added to the LinkedIn post that players can share afterwards: people to tag, pages and hashtags. */
+    postTags: z.string().trim().max(400).default(''),
+
     points: z
       .object({
         deployment: int(0, 500, 25),
@@ -49,6 +57,8 @@ export const GameConfigSchema = z
         knockout: int(0, 500, 20),
         supply: int(0, 500, 40),
         broadcast: int(0, 500, 60),
+        /** What The Boss pays, from the squad's score, for one hint. */
+        hint: int(0, 500, 30),
         coreFirst: int(0, 2000, 500),
         coreStep: int(0, 500, 50),
         coreMinimum: int(0, 2000, 200),

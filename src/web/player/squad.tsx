@@ -2,21 +2,25 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ITEM_INFO, ROLE_INFO } from '../../shared/constants.ts';
 import type { ItemKind } from '../../shared/constants.ts';
-import type { MemberView, PlayerView } from '../../shared/protocol.ts';
+import type { CampusView, MemberView, PlayerView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
 import { isMuted, setMuted } from '../lib/feedback.ts';
 import { Button, Countdown, Meter, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { Desk } from './desk.tsx';
+import { squadNumber } from '../lib/names.ts';
 import { send, useStore } from './store.ts';
 
-export function SquadTab({ view }: { view: PlayerView }) {
+export function SquadTab({ view, campus }: { view: PlayerView; campus: CampusView }) {
   const { squad, me, match } = view;
   const [using, setUsing] = useState<ItemKind | null>(null);
   const use = async (item: ItemKind, targetId?: string) => { if (await send({ type: 'item', item, targetId })) setUsing(null); };
-  const allowed = (item: ItemKind) => { const { role } = ITEM_INFO[item]; return !role || role === me.role || !squad.members.some((m) => m.role === role); };
+  const allowed = (item: ItemKind) => { const { role } = ITEM_INFO[item]; return !role || role === me.role || squad.absent.includes(role); };
   return (
     <div className="stack loose">
+      <header className="squad-title"><p className="squad-number">{squadNumber(squad.number)}</p><h2>{squad.name}</h2></header>
       <ul className="roster">{squad.members.map((m) => <Member key={m.id} m={m} view={view} />)}</ul>
+      <Desk view={view} campus={campus} />
       <section className="stack">
         <h3>Supplies</h3>
         {squad.items.length === 0 ? <p className="soft">Nothing yet. New stations and supply drops hold items for the whole squad.</p> : (
@@ -52,8 +56,9 @@ function Member({ m, view }: { m: MemberView; view: PlayerView }) {
   const readyAt = down ? me.reviveAt : me.skillAt;
   return (
     <li className={`role-${m.role}`}>
-      <span className="role-mark"><Icon name={m.role} label={ROLE_INFO[m.role].name} /></span>
+      <span className="role-mark"><Icon name={m.role} /></span>
       <div className="grow stack tight">
+        <span className="role-name">{ROLE_INFO[m.role].name}</span>
         <span className="row apart"><strong>{m.name}{m.id === me.id && ' (you)'}</strong><span className="tabular">{m.hp} HP</span></span>
         <Meter value={m.hp} max={match.config.maxHp} label={`${m.name}’s health`} tone={m.shield > 0 ? 'shielded' : m.hp <= 25 ? 'low' : m.hp <= 50 ? 'mid' : ''} />
         <span className="small soft">{status}</span>

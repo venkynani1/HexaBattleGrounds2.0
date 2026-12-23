@@ -85,6 +85,30 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await expect(host.getByText('8 ready, 8 online')).toBeVisible();
     await shot(host, 'host-lobby');
   });
+
+  await test.step('The Boss adds a squad selfie once everyone agrees', async () => {
+    const boss = team['Night Owls']!.gunner;
+    await expect(team['Night Owls']!.scout.getByRole('button', { name: 'Take selfie' })).toHaveCount(0);
+    // A drawn picture stands in for a photo of real people.
+    const picture = await boss.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1600; c.height = 1200;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#28506e'; g.fillRect(0, 0, 1600, 1200);
+      ['#ffb81c', '#33d6f5', '#b794ff', '#45d98a'].forEach((colour, i) => {
+        g.fillStyle = colour; g.beginPath(); g.arc(290 + i * 340, 560, 130, 0, 7); g.fill(); g.fillRect(140 + i * 340, 720, 300, 480);
+      });
+      return c.toDataURL('image/jpeg').split(',')[1]!;
+    });
+    await boss.getByLabel('Squad selfie').setInputFiles({ name: 'selfie.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(picture, 'base64') });
+    await expect(boss.getByRole('button', { name: 'Use this photo' })).toBeDisabled();
+    await boss.getByLabel(/Everyone in this photo agrees/).check();
+    await shot(boss, 'phone-selfie');
+    await boss.getByRole('button', { name: 'Use this photo' }).click();
+    for (const page of Object.values(team['Night Owls']!)) await expect(page.getByAltText('Night Owls, squad photo')).toBeVisible();
+    await expect(team['Paper Tigers']!.gunner.getByAltText('Night Owls, squad photo')).toHaveCount(0);
+    await shot(boss, 'phone-lobby-photo');
+  });
   const owls = team['Night Owls']!;
   const tigers = team['Paper Tigers']!;
 
@@ -139,7 +163,7 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await expect(owls.gunner.getByText('“The front desk safe” complete').first()).toBeVisible();
   });
 
-  await test.step('the Gunner locks on by camera and knocks out a rival', async () => {
+  await test.step('The Boss locks on by camera and knocks out a rival', async () => {
     for (const role of ['medic', 'scout'] as const) await scan(tigers[role], 's-atrium');
     const { gunner } = owls;
     await gunner.getByRole('button', { name: 'Aim' }).click();
@@ -191,6 +215,16 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await tigers.medic.locator('.roster li', { hasText: '(you)' }).getByRole('button', { name: 'Heal' }).click();
     await expect(tigers.medic.locator('.vitals strong')).toHaveText('100');
     await shot(tigers.medic, 'phone-squad');
+    await owls.gunner.getByRole('button', { name: 'Squad', exact: true }).click();
+    await owls.gunner.getByRole('button', { name: 'Regroup on me' }).click();
+    await expect(owls.medic.locator('.order-line')).toContainText('Regroup at');
+    await owls.gunner.locator('.desk').scrollIntoViewIfNeeded();
+    await shot(owls.gunner, 'phone-boss');
+    await owls.scout.getByRole('button', { name: 'Squad', exact: true }).click();
+    await owls.scout.locator('.targets').getByRole('button', { name: 'Mark target' }).first().click();
+    await expect(owls.medic.getByText(/marked/).first()).toBeVisible();
+    await owls.scout.locator('.desk').scrollIntoViewIfNeeded();
+    await shot(owls.scout, 'phone-stalker');
   });
 
   await test.step('an emergency stop reaches every phone', async () => {
@@ -243,8 +277,10 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     const by = Number(/back by (\d+)/.exec(await clue(owls.scout, 'Shadow Core'))![1]);
     const text = /text: (\w+)/.exec(await clue(owls.decoder, 'Shadow Core'))![1]!;
     const word = [...text].map((c) => String.fromCharCode(((c.charCodeAt(0) - 65 - by + 26) % 26) + 65)).reverse().join('');
-    await core.getByLabel('Answer').fill(word);
-    await core.getByRole('button', { name: 'Submit' }).click();
+    await expect(core.getByText('Tell The Boss. They enter the answer.')).toBeVisible();
+    const final = owls.gunner.locator('.mission.core');
+    await final.getByLabel('Answer').fill(word);
+    await final.getByRole('button', { name: 'Submit' }).click();
     await expect(owls.gunner.getByRole('heading', { name: 'Core captured' })).toBeVisible();
   });
 
@@ -253,7 +289,12 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await host.getByRole('dialog').getByRole('button', { name: 'End match' }).click();
     await expect(owls.gunner.getByText('Winners')).toBeVisible();
     await expect(tigers.scout.getByText('2nd')).toBeVisible();
+    await expect(owls.gunner.getByAltText('Memory card for Night Owls')).toBeVisible();
+    await expect(owls.gunner.getByLabel('Your LinkedIn post')).toHaveValue(/I played as The Boss for Night Owls, with Owls scout/);
     await shot(owls.gunner, 'phone-results');
+    if (SHOTS) await owls.gunner.getByAltText('Memory card for Night Owls').screenshot({ path: `${SHOTS}/memory-card.png` });
+    await expect(tigers.scout.getByAltText('Memory card for Paper Tigers')).toBeVisible();
+    if (SHOTS) await tigers.scout.getByAltText('Memory card for Paper Tigers').screenshot({ path: `${SHOTS}/memory-card-plain.png` });
     await host.getByRole('button', { name: 'History' }).click();
     await expect(host.getByText('1. Night Owls')).toBeVisible();
     await host.getByRole('button', { name: 'Print' }).click();

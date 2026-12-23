@@ -81,6 +81,8 @@ test('a host draws a campus from nothing and gets it ready to play', async ({ pa
   const copy = await (await download).path();
   await page.getByRole('button', { name: 'Delete building' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  // The file is opened while the save is still on its way, and must survive it.
+  await page.route('**/api/host/campus', async (route) => { if (route.request().method() === 'PUT') await new Promise((r) => { setTimeout(r, 700); }); await route.continue(); });
   await page.getByRole('button', { name: 'Save campus' }).click();
   await expect(page.getByText('Draw your campus')).toBeVisible();
   await page.getByLabel('Campus file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{}') });

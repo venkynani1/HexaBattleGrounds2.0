@@ -2,7 +2,7 @@ import { allZones, campusProblems } from '../../shared/campus.ts';
 import type { Checkpoint, MissionDef, Zone } from '../../shared/campus.ts';
 import { GameConfigSchema } from '../../shared/config.ts';
 import type { GameConfig } from '../../shared/config.ts';
-import { ITEM_INFO, MAX_SQUADS, ROLES, ROLE_INFO, SQUAD_SIZE } from '../../shared/constants.ts';
+import { ITEM_INFO, MAX_SQUADS, ROLES, ROLE_INFO, SHOOTER, SQUAD_SIZE } from '../../shared/constants.ts';
 import type { ItemKind, Role } from '../../shared/constants.ts';
 import type { BoardRow, HostCommand, JoinInput, MatchResults, PlayerCommand, PlayerStats, Tone } from '../../shared/protocol.ts';
 import * as combat from './combat.ts';
@@ -10,6 +10,7 @@ import { newId, newSecret, readableCode, secureRandom, shuffle, signLiveBadge, s
 import type { Random } from './ids.ts';
 import * as missions from './missions.ts';
 import * as operations from './operations.ts';
+import * as roles from './roles.ts';
 import { must } from './state.ts';
 import type { GameEvent, MatchContent, MatchState, Player, Squad } from './state.ts';
 
@@ -19,8 +20,8 @@ const ABSENT_AFTER_MS = 180_000;
 
 const emptyStats = (): PlayerStats => ({ shots: 0, hits: 0, knockouts: 0, downs: 0, healed: 0, revives: 0, missions: 0, stations: 0 });
 
-export const newSquad = (name: string): Squad => ({
-  id: newId(), name, code: readableCode(6), score: 0, knockouts: 0, spawnId: null, visited: [], items: {}, missions: {}, core: null, pulse: null, broadcasts: {},
+export const newSquad = (name: string, number: number): Squad => ({
+  id: newId(), number, name, code: readableCode(6), score: 0, knockouts: 0, spawnId: null, visited: [], items: {}, missions: {}, core: null, pulse: null, broadcasts: {},
 });
 
 export const newPlayer = (squadId: string, name: string, role: Role, config: GameConfig): Player => ({
@@ -55,7 +56,7 @@ export class Engine {
   private codeIndex = new Map<string, string>();
 
   constructor(state: MatchState, content: MatchContent, random: Random = secureRandom) {
-    this.state = state;
+    this.state = upgrade(state);
     this.random = random;
     this.content = content;
     this.setContent(content);
@@ -200,7 +201,12 @@ export class Engine {
     return here;
   }
   requireRole(p: Player, role: Role): void {
-    must(p.role === role, 'wrong_role', `Only the ${ROLE_INFO[role].name} can do that`);
+    must(p.role === role, 'wrong_role', `Only ${ROLE_INFO[role].name} can do that`);
+  }
+
+  /** For duties that teammates may take over while the player in that role is missing. */
+  requireRoleOrStandIn(p: Player, role: Role): void {
+    must(p.role === role || this.roleAbsent(p.squadId, role), 'wrong_role', `Only ${ROLE_INFO[role].name} can do that`);
   }
 
   /* ---------- Lobby ---------- */
@@ -219,7 +225,7 @@ export class Engine {
       const squads = Object.values(s.squads);
       must(squads.length < MAX_SQUADS, 'full', `This match is full at ${MAX_SQUADS} squads`);
       must(!squads.some((q) => same(q.name, name)), 'squad_taken', 'That squad name is taken');
-      squad = newSquad(name);
+      squad = newSquad(name, Math.max(0, ...squads.map((q) => q.number ?? 0)) + 1);
       s.squads[squad.id] = squad;
     } else {
       const { code } = input.squad;
@@ -228,7 +234,7 @@ export class Engine {
       squad = found;
       const taken = this.members(squad.id);
       must(taken.length < SQUAD_SIZE, 'squad_full', 'That squad already has four members');
-      must(!taken.some((m) => m.role === input.role), 'role_taken', `${squad.name} already has a ${ROLE_INFO[input.role].name}`);
+      must(!taken.some((m) => m.role === input.role), 'role_taken', `${squad.name} already has ${ROLE_INFO[input.role].name}`);
     }
     const player = newPlayer(squad.id, input.name, input.role, s.config);
     player.offlineSince = this.clock;
@@ -276,10 +282,10 @@ export class Engine {
       case 'role': {
         must(this.state.status === 'lobby', 'started', 'Roles are locked once the match starts');
         const holder = this.members(squad.id).find((m) => m.role === c.role && m.id !== p.id);
-        must(!holder, 'role_taken', `${holder?.name} is the ${ROLE_INFO[c.role].name}`);
+        must(!holder, 'role_taken', `${holder?.name} is ${ROLE_INFO[c.role].name}`);
         p.role = c.role;
         p.ready = false;
-        return { note: `You are the ${ROLE_INFO[c.role].name}` };
+        return { note: `You are ${ROLE_INFO[c.role].name}` };
       }
       case 'leave':
         must(this.state.status === 'lobby' || this.state.status === 'ended', 'started', 'Ask the Game Master to remove you during a match');
@@ -296,6 +302,12 @@ export class Engine {
       case 'revive': return combat.revive(this, p, c.targetId);
       case 'recover': return combat.solveRecovery(this, p, c.answer);
       case 'pulse': return combat.pulse(this, p, squad);
+      case 'order': return roles.giveOrder(this, p, squad, c.order);
+      case 'mark': return roles.markTarget(this, p, squad, c.stationId);
+      case 'hint': return roles.buyHint(this, p, squad, c.missionId);
+      case 'override': return roles.overrideLocks(this, p, squad);
+      case 'support.start': return roles.startSupport(this, p, squad);
+      case 'support.submit': return roles.submitSupport(this, p, squad, c.answer);
       case 'item': return this.useItem(p, squad, c.item, c.targetId, c.missionId);
       case 'drop.claim': {
         this.requireActive(p);
@@ -401,12 +413,14 @@ export class Engine {
   private useItem(p: Player, squad: Squad, kind: ItemKind, targetId?: string, missionId?: string): unknown {
     this.requireActive(p);
     must((squad.items[kind] ?? 0) > 0, 'no_item', `Your squad has no ${ITEM_INFO[kind].name.toLowerCase()}`);
+    const owner = ITEM_INFO[kind].role;
+    if (owner) this.requireRoleOrStandIn(p, owner);
     let note = '';
     if (kind === 'medkit' || kind === 'shield') {
       const here = this.requirePresence(p);
       const target = this.state.players[targetId ?? p.id];
       must(target && target.squadId === squad.id, 'bad_target', 'Choose someone in your squad');
-      must(target.hp > 0, 'down', `${target.name} needs a Medic first`);
+      must(target.hp > 0, 'down', `${target.name} needs reviving first`);
       must(this.presence(target)?.zone.id === here.zone.id, 'not_here', `${target.name} is not checked in here`);
       if (kind === 'medkit') {
         must(target.hp < this.state.config.maxHp, 'full_hp', `${target.name} has full health`);
@@ -418,18 +432,18 @@ export class Engine {
         note = `${target.name} is shielded`;
       }
     } else if (kind === 'ammo') {
-      const gunner = this.members(squad.id).find((m) => m.role === 'gunner');
-      must(gunner, 'no_gunner', 'Your squad has no Gunner');
-      must(gunner.ammo < this.state.config.ammo, 'full_ammo', 'Your Gunner is fully loaded');
-      gunner.ammo = this.state.config.ammo;
-      note = `${gunner.name} is fully loaded`;
+      const shooter = this.members(squad.id).find((m) => m.role === SHOOTER);
+      must(shooter, 'no_shooter', `Nobody in your squad is ${ROLE_INFO[SHOOTER].name}`);
+      must(shooter.ammo < this.state.config.ammo, 'full_ammo', `${shooter.name} is fully loaded`);
+      shooter.ammo = this.state.config.ammo;
+      note = `${shooter.name} is fully loaded`;
     } else if (kind === 'pulse') {
       const scout = this.members(squad.id).find((m) => m.role === 'scout');
       must(scout && scout.pulseAt > this.clock, 'charged', 'The pulse is already charged');
       scout.pulseAt = this.clock;
       note = 'Pulse recharged';
     } else {
-      note = missions.revealHint(squad, missionId);
+      note = roles.revealHint(squad, missionId);
     }
     squad.items[kind] = squad.items[kind]! - 1;
     this.emit({ squadId: squad.id }, 'item', `${p.name} used a ${ITEM_INFO[kind].name}. ${note}`, 'good');
@@ -512,7 +526,7 @@ export class Engine {
         const to = this.squad(c.squadId);
         const others = this.members(to.id).filter((m) => m.id !== p.id);
         must(others.length < SQUAD_SIZE, 'squad_full', `${to.name} is full`);
-        must(!others.some((m) => m.role === c.role), 'role_taken', `${to.name} already has a ${ROLE_INFO[c.role].name}`);
+        must(!others.some((m) => m.role === c.role), 'role_taken', `${to.name} already has ${ROLE_INFO[c.role].name}`);
         const from = p.squadId;
         p.squadId = to.id;
         p.role = c.role;
@@ -599,6 +613,15 @@ export class Engine {
       players: Object.values(s.players).map((p) => ({ name: p.name, role: p.role, squad: s.squads[p.squadId]!.name, stats: p.stats })),
     };
   }
+}
+
+/** Fills in what a match saved by an earlier version does not have yet. Everything it does have is kept. */
+function upgrade(state: MatchState): MatchState {
+  const { config } = state;
+  if (config.points.hint === undefined || config.postTags === undefined) state.config = GameConfigSchema.parse(config);
+  let last = Math.max(0, ...Object.values(state.squads).map((q) => q.number ?? 0));
+  for (const squad of Object.values(state.squads)) squad.number ??= (last += 1);
+  return state;
 }
 
 const same = (a: string, b: string): boolean => a.toLocaleLowerCase() === b.toLocaleLowerCase();

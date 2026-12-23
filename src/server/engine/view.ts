@@ -5,6 +5,8 @@ import { WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { CampusView, HostView, MissionView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
 import type { Engine } from './engine.ts';
 import { limitOf, maySubmit } from './missions.ts';
+import { canPhoto } from './photo.ts';
+import { hintsLeft } from './roles.ts';
 import { coreNeeded, presentAtCore } from './operations.ts';
 import type { Player, Puzzle, Squad } from './state.ts';
 
@@ -57,6 +59,7 @@ function missionView(e: Engine, p: Player, squad: Squad, def: MissionDef, here: 
     minPresent: e.minPresent(squad.id, def.minPresent), timeLimitSec: limitOf(def),
     status: m?.status ?? 'available', deadline: m?.deadline ?? null, lockedUntil: m?.lockedUntil ?? 0, retryAt: m?.retryAt ?? null,
     shared: puzzle?.shared ?? '', parts: puzzle ? partsFor(e, p, squad, puzzle) : [], hint: m?.hint ?? '',
+    hintsLeft: m && puzzle ? hintsLeft(m) : 0,
     submitRole: puzzle?.submitRole ?? null, canSubmit: Boolean(here && puzzle && ownTaskOpen && maySubmit(e, p, squad, puzzle.submitRole)),
     solvedRoles: m?.solvedRoles ?? [],
     route: relay ? def.route.map((id, i) => ({ label: e.findStation(id)?.label ?? '?', done: i < m.progress })) : [],
@@ -71,6 +74,7 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
   const members = e.members(squad.id);
   const here = e.presence(p);
   const defs = e.content.campus.missions.filter((m) => m.enabled);
+  const acts = (role: Role) => p.role === role || e.roleAbsent(squad.id, role);
   const scoutSees = p.role === 'scout' && s.status !== 'lobby';
 
   const stations: StationView[] = e.content.campus.checkpoints.filter((c) => c.enabled).map((c) => {
@@ -105,7 +109,7 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
       exposed: Boolean(here?.zone.combat && e.playing && p.hp > 0), stats: p.stats,
     },
     squad: {
-      id: squad.id, name: squad.name, code: squad.code, score: squad.score, spawnId: squad.spawnId,
+      id: squad.id, number: squad.number ?? 0, name: squad.name, code: squad.code, score: squad.score, spawnId: squad.spawnId,
       members: members.map((m) => {
         const at = e.presence(m);
         return {
@@ -114,7 +118,14 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
         };
       }),
       items: Object.entries(squad.items).filter(([, n]) => n > 0).map(([kind, count]) => ({ kind: kind as keyof Squad['items'], count })),
+      absent: s.status === 'lobby' ? [] : ROLES.filter((r) => e.roleAbsent(squad.id, r)),
+      order: squad.order ? { text: squad.order.text, by: squad.order.by, at: squad.order.at } : null,
+      marked: squad.marked ?? null,
+      photo: squad.photo ?? null,
+      canPhoto: canPhoto(e, p),
     },
+    progress: s.status !== 'lobby' && acts('gunner') ? progressView(e, squad) : null,
+    support: s.status !== 'lobby' && acts('medic') ? { prompt: squad.support?.puzzle?.prompt ?? null, retryAt: squad.support?.retryAt ?? 0, readyAt: squad.support?.readyAt ?? 0 } : null,
     stations,
     zones: zoneStates(e),
     missions,
@@ -131,6 +142,11 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
   };
 }
 
+function progressView(e: Engine, squad: Squad): PlayerView['progress'] {
+  const count = (status: string) => Object.values(squad.missions).filter((m) => m.status === status).length;
+  return { done: count('done'), active: count('active'), failed: count('failed'), visited: squad.visited.length, openStations: e.openStations().length };
+}
+
 function coreView(e: Engine, p: Player, squad: Squad): PlayerView['core'] {
   const core = squad.core!;
   const coding = core.stage === 'breach' || core.stage === 'decode';
@@ -138,7 +154,9 @@ function coreView(e: Engine, p: Player, squad: Squad): PlayerView['core'] {
   return {
     stage: core.stage, here: Boolean(e.presence(p)?.zone.core),
     stationLabels: e.openStations().map((c) => c.label), present: presentAtCore(e, squad), needed: coreNeeded(e, squad),
-    shared: coding ? core.puzzle.shared : '', parts: coding ? partsFor(e, p, squad, core.puzzle) : [], lockedUntil: core.lockedUntil,
+    shared: coding ? core.puzzle.shared : '', parts: coding ? partsFor(e, p, squad, core.puzzle) : [], 
+    hint: core.hint ?? '', hintsLeft: coding ? hintsLeft(core) : 0, submitRole: coding ? core.puzzle.submitRole : null,
+    canSubmit: coding && maySubmit(e, p, squad, core.puzzle.submitRole), lockedUntil: core.lockedUntil,
     synced: core.stage === 'sync' ? Object.keys(core.synced) : [],
     syncUntil: core.stage === 'sync' && links.length ? Math.min(...links) + e.state.config.syncWindowSec * 1000 : null,
     place: core.place, award: core.award,
@@ -153,9 +171,9 @@ export function hostView(e: Engine): HostView {
     clock: clockView(e),
     board: e.board(),
     squads: Object.values(s.squads).map((q) => ({
-      id: q.id, name: q.name, code: q.code, score: q.score, items: Object.values(q.items).reduce((a, b) => a + b, 0),
+      id: q.id, number: q.number ?? 0, name: q.name, code: q.code, score: q.score, items: Object.values(q.items).reduce((a, b) => a + b, 0),
       spawn: q.spawnId ? (e.findStation(q.spawnId)?.label ?? null) : null,
-      missionsDone: Object.values(q.missions).filter((m) => m.status === 'done').length, coreStage: q.core?.stage ?? '',
+      missionsDone: Object.values(q.missions).filter((m) => m.status === 'done').length, coreStage: q.core?.stage ?? '', photo: q.photo?.id ?? null,
     })),
     players: players.map((p) => {
       const at = e.presence(p);

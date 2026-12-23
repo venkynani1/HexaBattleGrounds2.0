@@ -16,10 +16,12 @@
   --bad-deep: #c4281c;
   --good: #4fd08b;
   --info: #67b3ff;
-  --gunner: #ff8552;
-  --scout: #ffc729;
-  --decoder: #67b3ff;
-  --medic: #4fd08b;
+  --alert: #ff8552;
+  /* The Boss, The Stalker, The Hacker, The Clutch. */
+  --gunner: #ffb81c;
+  --scout: #33d6f5;
+  --decoder: #b794ff;
+  --medic: #45d98a;
   --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --text: 'Barlow', system-ui, sans-serif;
   font-family: var(--text);
@@ -89,7 +91,7 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 .floor text { paint-order: stroke; stroke: #0e1113; stroke-width: 5px; stroke-linejoin: round; fill: var(--ink); pointer-events: none; }
 .zone polygon { fill: rgb(103 179 255 / 0.17); stroke: #7f98ab; stroke-width: 3; }
 .zone.core polygon { fill: rgb(255 199 41 / 0.2); stroke: var(--sign); }
-.zone.soon polygon { fill: rgb(255 133 82 / 0.28); stroke: var(--gunner); stroke-dasharray: 16 10; }
+.zone.soon polygon { fill: rgb(255 133 82 / 0.28); stroke: var(--alert); stroke-dasharray: 16 10; }
 .zone.soon .zone-note { fill: #ffb08c; }
 .zone.closed polygon { fill: url(#hatch-closed); stroke: #4d575e; }
 .zone.closed text { fill: var(--soft); }
@@ -109,3 +111,13 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 .station:focus-visible { outline: none; } .station:focus-visible .pin { stroke: var(--info); stroke-width: 6; }
 @keyframes ping { from { transform: scale(0.8); opacity: 1; } to { transform: scale(2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+
+.role-name { font: 700 1rem/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; color: var(--role); }
+.role-badge { display: block; flex: none; color: var(--role); }
+.role-badge .badge-back { fill: color-mix(in srgb, var(--role) 16%, var(--ground)); stroke: none; }
+.role-figure { display: block; width: 100%; height: 100%; background: linear-gradient(color-mix(in srgb, var(--role) 30%, #0c0e10), #0c0e10); }
+.role-figure .dark { fill: #14181b; } .role-figure .mid { fill: color-mix(in srgb, var(--role) 22%, #171b1f); }
+.role-figure .skin { fill: color-mix(in srgb, var(--role) 28%, #4a4640); } .role-figure .lit { fill: var(--role); }
+.role-figure .glow { fill: var(--role); opacity: 0.16; }
+.role-figure .rings circle { fill: none; stroke: var(--role); stroke-width: 1.5; opacity: 0.45; }
+.role-figure .code path { stroke: var(--role); stroke-width: 4; opacity: 0.35; } .role-figure .ink { fill: none; stroke: #14181b; stroke-width: 2.5; }

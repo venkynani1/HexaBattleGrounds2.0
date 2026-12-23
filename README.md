@@ -22,7 +22,8 @@ Phone cameras only work over HTTPS, so phones need one more step: see [Deploymen
 | Area | Included |
 | --- | --- |
 | Players | Join by code or QR, nickname only, squads of four, one role each, reconnect, move to a new phone |
-| Roles | Cryptographer, Scout, Medic, Gunner, each with their own actions and private clues |
+| Roles | [The Boss, The Stalker, The Hacker, The Clutch](docs/ROLES.md), each with their own actions and private clues |
+| Memories | An optional squad selfie before the match. Afterwards a memory card and a ready-made LinkedIn post for each player |
 | Missions | Vault, cipher, signal, timed, relay and question missions, checked on the server |
 | Camera shooter | Aim at a player's QR badge, live on a phone or printed. Health, ammo, reload, healing, recovery |
 | Match | Deployment, shrinking zones, supply drops, special events, Core finale, results |
@@ -39,6 +40,7 @@ Automated tests cover the rules, the server and the browser apps. **It has not y
 ## Guides
 
 - [Running a match](docs/OPERATOR_GUIDE.md), for the Game Master
+- [The four roles](docs/ROLES.md)
 - [Deployment](docs/DEPLOYMENT.md): hosting, HTTPS, settings and costs
 - [Testing](docs/TESTING.md)
 - [Architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and the [audit of the first version](docs/AUDIT.md)

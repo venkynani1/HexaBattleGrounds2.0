@@ -6,6 +6,7 @@ import { Countdown, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { FloorMap } from '../ui/map.tsx';
 import type { MapStation } from '../ui/map.tsx';
+import { MarkButton } from './desk.tsx';
 import { useStore } from './store.ts';
 
 export function CampusMap({ view, campus }: { view: PlayerView; campus: CampusView }) {
@@ -70,6 +71,11 @@ export function CampusMap({ view, campus }: { view: PlayerView; campus: CampusVi
           <div><p>{deployed ? 'You are in position' : 'Walk to your spawn'}</p><h2>{spawn.label}</h2><p>{place(spawn.id)}</p></div>
         </section>
       )}
+      {squad.marked && !spawning && states.get(squad.marked)?.open && (
+        <button type="button" className="sign mark-sign role-scout" onClick={() => { const f = floorOf(squad.marked); if (f) setFloorId(f); setPicked(squad.marked); }}>
+          <Icon name="scout" size={30} /><span><strong>Target: {campus.stations.find((s) => s.id === squad.marked)?.label}</strong><span className="small">{place(squad.marked)}</span></span>
+        </button>
+      )}
       {drops.filter((d) => !d.claimed).map((d) => (
         <button type="button" key={d.id} className="sign drop-sign" onClick={() => { const f = floorOf(d.stationId); if (f) setFloorId(f); setPicked(d.stationId); }}>
           <Icon name="drop" size={30} /><span><strong>Supply drop: {d.label}</strong><span className="small">{place(d.stationId)}. {d.left} left, gone in <Countdown to={d.until} /></span></span>
@@ -96,7 +102,8 @@ export function CampusMap({ view, campus }: { view: PlayerView; campus: CampusVi
             chosenState.missions.length ? (
               <ul className="stack">{chosenState.missions.map((m) => <li key={m.title} className="row apart"><span>{m.title}</span><strong>{m.done ? 'Done' : `+${m.points}`}</strong></li>)}</ul>
             ) : <p className="soft">No missions here.</p>
-          ) : <p className="soft">Nobody in your squad has been here yet. Your Scout can see what it holds.</p>}
+          ) : <p className="soft">Nobody in your squad has been here yet. The Stalker can see what it holds.</p>}
+          <MarkButton view={view} stationId={chosen.id} />
         </Sheet>
       )}
     </div>

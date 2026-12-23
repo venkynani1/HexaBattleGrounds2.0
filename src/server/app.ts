@@ -21,6 +21,7 @@ import { attachSockets } from './sockets.ts';
 export const HOST_COOKIE = 'os_host';
 const HOST_SESSION_HOURS = 16;
 const PLAN_LIMIT = 4 * 1024 * 1024;
+const PHOTO_LIMIT = 600 * 1024;
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
 export const samePassword = (a: string, b: string): boolean => timingSafeEqual(digest(a), digest(b));
@@ -104,6 +105,37 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
     return { name: squad.name, taken: service.engine.members(squad.id).map((m) => m.role) };
   });
 
+  const player = async (request: FastifyRequest): Promise<string | null> => {
+    const bearer = request.headers.authorization?.replace(/^Bearer /, '');
+    return bearer ? service.authenticate(bearer) : null;
+  };
+  app.put('/api/photo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const id = await player(request);
+    if (!id) return reply.status(401).send({ code: 'signed_out', message: 'Join the match first' });
+    const bytes = request.body;
+    // Phones redraw the picture before sending it, which drops the place and time that cameras write into a photo.
+    must(Buffer.isBuffer(bytes) && imageType(bytes) === 'image/jpeg' && bytes.length <= PHOTO_LIMIT, 'bad_image', 'That picture could not be used. Take another one');
+    await service.setPhoto(id, bytes);
+    return { ok: true };
+  });
+  // Anyone in the squad may take the photo down, not only the person who took it.
+  app.delete('/api/photo', async (request, reply) => {
+    const id = await player(request);
+    if (!id) return reply.status(401).send({ code: 'signed_out', message: 'Join the match first' });
+    const { squadId, name } = service.engine.player(id);
+    await service.removePhoto(squadId, name);
+    return { ok: true };
+  });
+  app.get('/api/photo/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const viewer = await player(request);
+    const own = viewer !== null && service.engine.squad(service.engine.player(viewer).squadId).photo?.id === id;
+    if (!own && !(await isHost(request))) return reply.status(401).send({ code: 'signed_out', message: 'Only that squad and the Game Master can see this' });
+    const bytes = await repo.photo(id);
+    if (!bytes) return reply.status(404).send({ code: 'no_photo', message: 'That photo has been removed' });
+    return reply.header('Cache-Control', 'private, no-store').type('image/jpeg').send(bytes);
+  });
+
   app.get('/api/plans/:floorId', async (request, reply) => {
     const bearer = request.headers.authorization?.replace(/^Bearer /, '');
     const allowed = (bearer && (await service.authenticate(bearer))) || (await isHost(request));
@@ -149,6 +181,13 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
     host.post('/api/host/relink', async (request) => {
       const { playerId } = z.object({ playerId: z.string() }).parse(request.body);
       return { token: await service.relink(playerId) };
+    });
+
+    host.delete('/api/host/photo/:squadId', async (request) => {
+      const { squadId } = request.params as { squadId: string };
+      await service.removePhoto(squadId, 'The Game Master');
+      await repo.audit('photo.delete', { squadId });
+      return { ok: true };
     });
 
     host.get('/api/host/campus', async () => ({ ...(await repo.loadCampus()), codes: await repo.stationCodes(), prefix: STATION_PREFIX }));

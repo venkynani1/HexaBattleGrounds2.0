@@ -1,13 +1,13 @@
 # Testing
 
-Checked on 22 December 2026, on one Linux machine.
+Checked on 22 and 23 December 2026, on one Linux machine.
 
 ## Checked automatically
 
 | Check | Result |
 | --- | --- |
-| Rules, puzzles, scoring, views, permissions, server and database | 106 tests pass. The server tests also pass on PostgreSQL 16. |
-| Two servers sharing one match: squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
+| Rules, puzzles, scoring, views, permissions, server and database | 119 tests pass. The server tests also pass on PostgreSQL 16. |
+| Two servers sharing one match: roles, squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
 | Browser: one host and eight phones play a whole match | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
 | Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
 | 100 simulated players for 60 seconds, PostgreSQL | 2,789 actions, 99% answered within 10 ms, no drops or failed saves |
@@ -19,6 +19,7 @@ The simulated players ran on the same machine as the server. This says the serve
 ## Not checked yet
 
 - Real Android phones and iPhones, their cameras, and Safari.
+- Taking the squad selfie with a real phone camera, and what LinkedIn does with the shared post and pictures.
 - Badge and poster scanning distance, in real light and while people move.
 - Campus Wi-Fi or mobile data, and movement between access points.
 - A full match on the live server, and the Docker image.

@@ -66,8 +66,8 @@ export const useStore = create<Store>((set) => ({
 }));
 
 /** Routine news goes to the log only. */
-const QUIET = new Set(['join', 'scan', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
-const LOUD = new Set(['live', 'ring', 'ring.warning', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
+const QUIET = new Set(['join', 'scan', 'order', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
+const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
 
 function connect(token: string): void {
   hangUp?.();

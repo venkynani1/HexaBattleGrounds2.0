@@ -160,7 +160,7 @@ describe('finale', () => {
     all(w, s, 's-atrium');
     w.do(s.gunner, { type: 'core.submit', answer: code(w, s) });
     for (const r of ['gunner', 'scout', 'decoder'] as const) w.do(s[r], { type: 'core.sync' });
-    w.do(s.decoder, { type: 'core.submit', answer: code(w, s) });
+    w.do(s.gunner, { type: 'core.submit', answer: code(w, s) });
   };
 
   it('closes everything but the Core and ends station missions', () => {
@@ -186,8 +186,8 @@ describe('finale', () => {
     expect(w.view(a.gunner).core!.stage).toBe('sync');
     w.do(a.gunner, { type: 'core.sync' });
     expect(w.view(a.gunner).core!.stage).toBe('decode');
-    expect(errorCode(() => w.do(a.gunner, { type: 'core.submit', answer: code(w, a) }))).toBe('wrong_role');
-    w.do(a.decoder, { type: 'core.submit', answer: code(w, a) });
+    expect(errorCode(() => w.do(a.decoder, { type: 'core.submit', answer: code(w, a) }))).toBe('wrong_role');
+    w.do(a.gunner, { type: 'core.submit', answer: code(w, a) });
     expect(w.view(a.gunner).core).toMatchObject({ stage: 'captured', place: 1, award: 500 });
   });
 

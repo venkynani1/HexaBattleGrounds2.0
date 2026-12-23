@@ -117,6 +117,20 @@ export class Repo {
     return row ? { mime: row.mime, bytes: Buffer.from(row.bytes) } : null;
   }
 
+  /* ---------- Squad photos ---------- */
+
+  async addPhoto(id: string, matchId: string, squadId: string, bytes: Buffer): Promise<void> {
+    await this.db.query('INSERT INTO shadows.squad_photos (id, match_id, squad_id, bytes) VALUES ($1, $2, $3, $4)', [id, matchId, squadId, bytes]);
+  }
+  /** A squad has one photo at a time. This removes the others, or all of them. */
+  async dropPhotos(squadId: string, keep: string | null): Promise<void> {
+    await this.db.query('DELETE FROM shadows.squad_photos WHERE squad_id = $1 AND id IS DISTINCT FROM $2::text', [squadId, keep]);
+  }
+  async photo(id: string): Promise<Buffer | null> {
+    const [row] = await this.db.query<{ bytes: Uint8Array }>('SELECT bytes FROM shadows.squad_photos WHERE id = $1', [id]);
+    return row ? Buffer.from(row.bytes) : null;
+  }
+
   /* ---------- Printed badges ---------- */
 
   async badgeTags(): Promise<Record<string, number>> {
@@ -208,7 +222,9 @@ export class Repo {
     const [row] = await this.db.query<{ match_id: string; player_id: string }>('SELECT match_id, player_id FROM shadows.player_sessions WHERE token_hash = $1', [hashToken(token)]);
     return row ? { matchId: row.match_id, playerId: row.player_id } : null;
   }
-  async movePlayerSessions(from: string, to: string, q: Queryable = this.db): Promise<void> {
+  /** Takes a squad's sessions and photos along to the next match. */
+  async moveToMatch(from: string, to: string, q: Queryable = this.db): Promise<void> {
+    await q.query('UPDATE shadows.squad_photos SET match_id = $2 WHERE match_id = $1', [from, to]);
     await q.query('UPDATE shadows.player_sessions SET match_id = $2 WHERE match_id = $1', [from, to]);
   }
   async addHostSession(token: string, hours: number): Promise<void> {

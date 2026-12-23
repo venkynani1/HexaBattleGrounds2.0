@@ -14,7 +14,7 @@ interface Lock { text: string; at: number }
 interface Effect { id: number; kind: 'hit' | 'miss' | 'down'; text: string }
 
 /**
- * The Gunner's sight. The camera finds target badges, and the sight locks when one is centred. Pressing fire sends
+ * The sight. The camera finds target badges, and the sight locks when one is centred. Pressing fire sends
  * that badge to the server, which decides everything else. The effects show the server's answer and never guess it.
  */
 export function Shooter({ view, onClose }: { view: PlayerView; onClose: () => void }) {
@@ -139,7 +139,7 @@ export function Shooter({ view, onClose }: { view: PlayerView; onClose: () => vo
             <span aria-hidden="true">{Array.from({ length: match.config.ammo }, (_, i) => <i key={i} className={i < me.ammo ? 'full' : ''} />)}</span>
           </div>
           <button type="button" className="trigger" onClick={() => void fire()} disabled={!inPlace || reloading || cycling} aria-label="Fire">
-            <Icon name="gunner" size={46} />
+            <Icon name="aim" size={46} />
           </button>
           <Button className="reload" disabled={reloading || me.ammo === match.config.ammo} onClick={async () => { if (await send({ type: 'reload' })) feedback('reload'); }}>Reload</Button>
         </div>

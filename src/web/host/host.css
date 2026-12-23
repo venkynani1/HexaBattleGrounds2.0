@@ -6,7 +6,7 @@ a { color: var(--sign); }
 .brand { font: 700 1.35rem/1 var(--display); margin-right: 1rem; }
 .status { font: 700 1.35rem/1 var(--display); background: var(--raised); padding: 0.5rem 0.8rem; border-radius: 4px; display: inline-flex; gap: 0.6rem; }
 .status.deploy, .status.live { background: var(--good); color: #04160c; } .status.finale { background: var(--bad); color: #1c0503; } .status.paused { background: var(--sign); color: var(--sign-ink); }
-.tag { background: var(--info); color: #06121f; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 4px; } .bad-tag { background: var(--gunner); }
+.tag { background: var(--info); color: #06121f; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 4px; } .bad-tag { background: var(--alert); }
 .host > nav { display: flex; flex-direction: column; gap: 2px; padding: 0.75rem 0.5rem; background: #181b1f; position: sticky; top: 4.2rem; height: calc(100dvh - 4.2rem); }
 .host > nav button { display: flex; align-items: center; gap: 0.7rem; background: none; border: 0; color: var(--soft); font: 600 1rem var(--text); padding: 0.65rem 0.75rem; border-radius: 6px; cursor: pointer; text-align: left; min-height: 2.9rem; }
 .host > nav button[aria-current] { background: var(--sign); color: var(--sign-ink); }
@@ -75,3 +75,5 @@ a { color: var(--sign); }
   .per-1 h2, .sheets.join h2 { font-size: 40pt; } .per-1 footer strong, .sheets.join footer strong { font-size: 40pt; }
   .badges article { width: 95mm; height: 68mm; padding: 4mm; }
 }
+.squad-number { font: 700 0.95rem/1 var(--display); color: var(--sign); text-transform: uppercase; letter-spacing: 0.05em; }
+.host-photo { margin: 0; display: flex; align-items: center; gap: 0.75rem; } .host-photo img { width: 50%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }

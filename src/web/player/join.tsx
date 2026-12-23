@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ROLE_INFO, ROLES } from '../../shared/constants.ts';
+import { ROLES } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import { api } from '../lib/api.ts';
 import { Button } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { RoleCard } from './roles.tsx';
 import { useStore } from './store.ts';
 
 const fromPath = /^\/join\/([A-Za-z0-9]{6})$/.exec(location.pathname)?.[1]?.toUpperCase() ?? '';
@@ -57,7 +58,7 @@ export function Join() {
   return (
     <main className="page">
       <header className="masthead">
-        <span className="plate"><Icon name="scout" size={34} /></span>
+        <span className="plate"><Icon name="eye" size={34} /></span>
         <h1>Office Shadows</h1>
       </header>
       {goodbye && <p className="banner">{goodbye}</p>}
@@ -94,15 +95,10 @@ export function Join() {
         </fieldset>
 
         <fieldset>
-          <legend>Your role</legend>
+          <legend>Choose your role</legend>
+          <p className="small soft">Every squad has one of each.</p>
           <div className="roles">
-            {ROLES.map((r) => (
-              <label key={r} className={`role-card role-${r}`}>
-                <input type="radio" name="role" value={r} checked={role === r} disabled={taken.includes(r)} onChange={() => setRole(r)} />
-                <span className="role-mark"><Icon name={r} /></span>
-                <span><strong>{ROLE_INFO[r].name}{taken.includes(r) && ' (taken)'}</strong><span className="small soft">{ROLE_INFO[r].blurb}</span></span>
-              </label>
-            ))}
+            {ROLES.map((r) => <RoleCard key={r} role={r} chosen={role === r} taken={taken.includes(r)} onChoose={() => setRole(r)} />)}
           </div>
         </fieldset>
 
@@ -121,7 +117,7 @@ export function Join() {
         <Button type="submit" kind="main" busy={busy}>Join the match</Button>
         <details className="small soft">
           <summary>What this game stores</summary>
-          <p>Your nickname, squad, role and what happens in the match. The organiser’s server deletes it automatically after a set time, 30 days unless they changed it. Camera pictures never leave your phone. Location is off unless you turn it on.</p>
+          <p>Your nickname, squad, role and what happens in the match. The organiser’s server deletes it automatically after a set time, 30 days unless they changed it. Your squad can add one photo, which only your squad and the Game Master see, and any of you can remove. Other camera pictures never leave your phone. Location is off unless you turn it on.</p>
         </details>
       </form>
     </main>

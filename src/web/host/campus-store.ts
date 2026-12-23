@@ -34,7 +34,9 @@ export const useCampusStore = create<CampusStore>((set, get) => ({
   save: () => act(async () => {
     const { campus, revision, plans } = get();
     const saved = await api<Loaded>('PUT', '/api/host/campus', { campus, revision });
-    if (!plans) { set({ ...saved, dirty: false }); return; }
+    // Anything changed while this was on its way is still unsaved, so it stays on the screen.
+    const untouched = () => get().campus === campus;
+    if (!plans) { set(untouched() ? { ...saved, dirty: false } : { revision: saved.revision }); return; }
     // The campus is stored, but it counts as unsaved until its images are too, so that Save can be pressed again.
     set({ revision: saved.revision });
     for (const floor of saved.campus.buildings.flatMap((b) => b.floors)) {
@@ -43,7 +45,8 @@ export const useCampusStore = create<CampusStore>((set, get) => ({
       else if (floor.hasPlan) await api('DELETE', `/api/host/plans/${floor.id}`);
       forgetPlan(floor.id);
     }
-    set({ ...(await api<Loaded>('GET', '/api/host/campus')), dirty: false, plans: undefined });
+    const stored = await api<Loaded>('GET', '/api/host/campus');
+    if (untouched()) set({ ...stored, dirty: false, plans: undefined });
   }, 'Campus saved'),
   loadSample: () => act(async () => { set({ ...(await api<Loaded>('POST', '/api/host/campus/sample', { revision: get().revision ?? 0 })), dirty: false, plans: undefined }); }, 'Sample campus loaded'),
   openFile: (file) => act(async () => {

@@ -15,7 +15,7 @@ import { useCampusStore } from './campus-store.ts';
 
 type Page = 'control' | 'squads' | 'campus' | 'missions' | 'print' | 'rules' | 'history';
 const PAGES: { id: Page; name: string; icon: IconName }[] = [
-  { id: 'control', name: 'Control', icon: 'gunner' }, { id: 'squads', name: 'Squads', icon: 'squad' }, { id: 'campus', name: 'Campus', icon: 'map' },
+  { id: 'control', name: 'Control', icon: 'aim' }, { id: 'squads', name: 'Squads', icon: 'squad' }, { id: 'campus', name: 'Campus', icon: 'map' },
   { id: 'missions', name: 'Missions', icon: 'mission' }, { id: 'print', name: 'Print', icon: 'scan' }, { id: 'rules', name: 'Rules', icon: 'lock' }, { id: 'history', name: 'History', icon: 'rank' },
 ];
 

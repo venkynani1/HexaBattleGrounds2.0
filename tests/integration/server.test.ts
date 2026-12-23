@@ -238,3 +238,45 @@ it('protects every table with row-level security', async () => {
   const open = await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'shadows' AND NOT rowsecurity AND tablename <> 'migrations'", []);
   expect(open).toEqual([]);
 });
+
+describe('squad photos', () => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 7)]);
+  it('belong to one squad: only The Boss adds one, only the squad and the host see it, and removing it deletes it', async () => {
+    const { body: opened } = await host.call('POST', '/api/host/match', { keepSquads: false, config: practiceConfig() }) as { body: { code: string } };
+    const matchCode = opened.code;
+    const boss = (await joinMatch(server.url, { matchCode, name: 'Pic Boss', role: 'gunner', squad: { mode: 'create', name: 'Snappers' } })).body.token as string;
+    const { code, id } = Object.values(server.service.engine.state.squads)[0]!;
+    const mate = (await joinMatch(server.url, { matchCode, name: 'Pic Mate', role: 'medic', squad: { mode: 'join', code } })).body.token as string;
+    const rival = (await joinMatch(server.url, { matchCode, name: 'Pic Rival', role: 'gunner', squad: { mode: 'create', name: 'Others' } })).body.token as string;
+    const call = (method: string, path: string, token?: string, body?: Buffer) => fetch(server.url + path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'image/jpeg' } : {}) }, body: body && new Uint8Array(body) });
+    const photoId = () => server.service.engine.state.squads[id]!.photo?.id;
+    const stored = async () => (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM shadows.squad_photos', []))[0]!.n;
+
+    expect((await call('PUT', '/api/photo', undefined, jpeg)).status).toBe(401);
+    expect((await call('PUT', '/api/photo', mate, jpeg)).ok).toBe(false);
+    expect((await call('PUT', '/api/photo', boss, Buffer.from('<svg onload=alert(1)>'))).ok).toBe(false);
+    expect((await call('PUT', '/api/photo', boss, Buffer.concat([jpeg, Buffer.alloc(700_000)]))).ok).toBe(false);
+    expect(await stored()).toBe(0);
+
+    expect((await call('PUT', '/api/photo', boss, jpeg)).status).toBe(200);
+    const first = photoId()!;
+    expect((await call('PUT', '/api/photo', boss, jpeg)).status).toBe(200);
+    const second = photoId()!;
+    expect(second).not.toBe(first);
+    expect(await stored()).toBe(1);
+
+    const seen = await call('GET', `/api/photo/${second}`, mate);
+    expect(seen.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await seen.arrayBuffer()).equals(jpeg)).toBe(true);
+    for (const token of [rival, undefined]) expect((await call('GET', `/api/photo/${second}`, token)).status).toBe(401);
+    expect((await fetch(`${server.url}/api/photo/${second}`, { headers: { cookie: host.cookie } })).status).toBe(200);
+
+    await host.call('POST', '/api/host/match', { keepSquads: true });
+    expect(photoId()).toBe(second);
+    expect((await call('GET', `/api/photo/${second}`, mate)).status).toBe(200);
+
+    expect((await call('DELETE', '/api/photo', mate)).status).toBe(200);
+    expect(photoId()).toBeUndefined();
+    expect(await stored()).toBe(0);
+  });
+});

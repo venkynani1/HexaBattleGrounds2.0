@@ -3,10 +3,13 @@ import type { ItemKind, Role } from '../../shared/constants.ts';
 
 /* Solid pictograms on a 24-unit grid, drawn in the manner of building signs. */
 const PATHS = {
-  gunner: <path d="M12 1v5M12 18v5M1 12h5M18 12h5M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 5.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z" fill="none" stroke="currentColor" strokeWidth="2.4" />,
-  scout: <><path d="M12 5C6.500 5 2.600 9 1 12c1.600 3 5.500 7 11 7s9.400-4 11-7c-1.600-3-5.500-7-11-7Z" fill="none" stroke="currentColor" strokeWidth="2.400" /><circle cx="12" cy="12" r="3.400" /></>,
-  decoder: <path d="M8 2a6 6 0 0 0-1.500 11.800V22h3v-2.500H12v-3H9.500v-2.700A6 6 0 0 0 8 2Zm0 3.200a2.800 2.800 0 1 1 0 5.600 2.800 2.800 0 0 1 0-5.600ZM15 5h8v3h-8zM15 11h8v3h-8zM15 17h5v3h-5z" />,
-  medic: <path d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z" />,
+  aim: <path d="M12 1v5M12 18v5M1 12h5M18 12h5M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 5.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z" fill="none" stroke="currentColor" strokeWidth="2.4" />,
+  eye: <><path d="M12 5C6.500 5 2.600 9 1 12c1.600 3 5.500 7 11 7s9.400-4 11-7c-1.600-3-5.500-7-11-7Z" fill="none" stroke="currentColor" strokeWidth="2.400" /><circle cx="12" cy="12" r="3.400" /></>,
+  /* The small form of each role's badge. ui/role-art.tsx has the full one. */
+  gunner: <path d="M2 15V4l5.500 4.500L12 2l4.500 6.500L22 4v11zM2 17.500h20V22H2z" />,
+  scout: <><path d="M12 1.500A10.500 10.500 0 1 0 22.500 12M12 6.700A5.300 5.300 0 1 0 17.300 12" fill="none" stroke="currentColor" strokeWidth="2.400" /><path d="M12 12 21.500 4.500 19 2z" stroke="currentColor" strokeWidth="1.600" /><circle cx="12" cy="12" r="2.200" /></>,
+  decoder: <><path d="M7.500 5 1.500 12l6 7M16.500 5l6 7-6 7" fill="none" stroke="currentColor" strokeWidth="2.800" /><path d="M9.500 11V9.500a2.500 2.500 0 0 1 5 0V11h1v5.500h-7V11zm1.600 0h1.800V9.500a.9.9 0 0 0-1.800 0z" fillRule="evenodd" /></>,
+  medic: <path d="M8.500 1.500h7v7h7v2.500h-5l-2-2.500-3 6.500-3-6-1.500 2H1.500V8.500h7zM1.500 13.500h7.500l3.300 6.500 3.500-7.500 1 1h5.700v2h-7v7h-7v-7h-7z" fillRule="evenodd" />,
   scan: <path d="M2 2h7v3H5v4H2zM15 2h7v7h-3V5h-4zM2 15h3v4h4v3H2zM19 15h3v7h-7v-3h4zM8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h3v3h-3z" />,
   map: <path d="M9 3 2 6v15l7-3 6 3 7-3V3l-7 3zM9.900 5.700l4.200 2.100v10.500l-4.200-2.100z" fillRule="evenodd" />,
   mission: <path d="M5 2h11l4 4v16H5zM8 9v2h9V9zM8 13v2h9v-2zM8 17v2h6v-2z" fillRule="evenodd" />,
@@ -27,7 +30,7 @@ const PATHS = {
   shield: <path d="m12 1 9 3v8c0 5.500-3.800 9-9 11-5.200-2-9-5.500-9-11V4z" />,
   pulse: <path d="M1 13h5l2.500-8 4.500 15 3-9 1.500 2H23" fill="none" stroke="currentColor" strokeWidth="2.600" />,
   cipherkey: <path d="M7 6a6 6 0 1 0 5.700 7.900H16V18h3v-4.100h1.500V18h3v-7.100H12.700A6 6 0 0 0 7 6Zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5Z" fillRule="evenodd" />,
-} satisfies Record<Role | ItemKind | string, ReactNode>;
+} satisfies Record<Role | ItemKind, ReactNode> & Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
 

@@ -1,4 +1,4 @@
-import { ITEMS, ITEM_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
+import { ITEMS, ITEM_INFO, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { ItemKind, WorldEventKind } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
 import { newId, pick } from './ids.ts';
@@ -184,7 +184,7 @@ export function submitCore(e: Engine, p: Player, squad: Squad, answer: string): 
   const needed = coreNeeded(e, squad);
   must(presentAtCore(e, squad) >= needed, 'need_squad', `${needed} squad members must be standing at the Core`);
   must(core.lockedUntil <= e.clock, 'locked', 'Wait a moment before trying again');
-  must(maySubmit(e, p, squad, core.puzzle.submitRole), 'wrong_role', 'The Decoder enters this answer');
+  must(maySubmit(e, p, squad, core.puzzle.submitRole), 'wrong_role', `${ROLE_INFO[core.puzzle.submitRole ?? 'decoder'].name} enters this answer`);
   if (!matches(core.puzzle.answers, answer)) {
     core.attempts += 1;
     const wait = lockAfter(core.attempts);
@@ -220,7 +220,9 @@ export function syncCore(e: Engine, p: Player, squad: Squad): unknown {
   core.stage = 'decode';
   core.attempts = 0;
   core.lockedUntil = 0;
-  core.puzzle = makePuzzle({ type: 'cipher', difficulty: 2, question: '', answers: [] }, e.random)!;
-  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. Decode the final word', 'good');
+  core.hint = '';
+  core.hints = 0;
+  core.puzzle = makePuzzle({ type: 'cipher', difficulty: 2, question: '', answers: [] }, e.random, 'gunner')!;
+  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. The Hacker decodes, The Boss enters the final word', 'good');
   return { note: 'Synchronised' };
 }

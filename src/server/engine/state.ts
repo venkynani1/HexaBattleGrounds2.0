@@ -1,6 +1,6 @@
 import type { Campus } from '../../shared/campus.ts';
 import type { GameConfig } from '../../shared/config.ts';
-import type { ItemKind, MatchStatus, Role, WorldEventKind } from '../../shared/constants.ts';
+import type { ItemKind, MatchStatus, Order, Role, WorldEventKind } from '../../shared/constants.ts';
 import type { PlayerStats, Tone } from '../../shared/protocol.ts';
 
 /** A generated puzzle. It stays on the server: only the parts a role may see are ever sent out. */
@@ -21,6 +21,7 @@ export interface SquadMission {
   lockedUntil: number;
   retryAt: number | null;
   hint: string;
+  hints?: number;
   solvedRoles: Role[];
   progress: number;
 }
@@ -31,6 +32,8 @@ export interface SquadCore {
   attempts: number;
   lockedUntil: number;
   synced: Record<string, number>;
+  hint?: string;
+  hints?: number;
   place: number | null;
   award: number | null;
 }
@@ -48,6 +51,12 @@ export interface Squad {
   core: SquadCore | null;
   pulse: { until: number; zones: { zoneId: string; count: number }[] } | null;
   broadcasts: Record<string, { solved: boolean; lockedUntil: number }>;
+  /* Optional, because matches saved before these existed must still load. */
+  number?: number;
+  order?: { order: Order; text: string; by: string; at: number } | null;
+  marked?: string | null;
+  photo?: { id: string; by: string } | null;
+  support?: { puzzle: { prompt: string; answer: string } | null; retryAt: number; readyAt: number };
 }
 
 export interface Player {

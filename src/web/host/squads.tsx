@@ -5,6 +5,9 @@ import type { HostPlayerView, HostView } from '../../shared/protocol.ts';
 import { api } from '../lib/api.ts';
 import { Button, Qr, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { usePhoto } from '../lib/photo.ts';
+import { ConfirmButton } from './confirm.tsx';
+import { squadNumber } from '../lib/names.ts';
 import { act, command, useHost } from './store.ts';
 
 export function Squads({ view }: { view: HostView }) {
@@ -19,7 +22,8 @@ export function Squads({ view }: { view: HostView }) {
       <div className="squad-grid">
         {view.squads.map((s) => (
           <section key={s.id} className="squad-card">
-            <header className="row apart"><h3>{s.name}</h3><button type="button" className="link tabular" onClick={() => setScoring(s.id)} aria-label={`Adjust score of ${s.name}`}>{s.score} pts</button></header>
+            <header className="row apart"><div><p className="squad-number">{squadNumber(s.number)}</p><h3>{s.name}</h3></div><button type="button" className="link tabular" onClick={() => setScoring(s.id)} aria-label={`Adjust score of ${s.name}`}>{s.score} pts</button></header>
+            {s.photo && <HostPhoto id={s.photo} squad={s} />}
             <p className="small soft">Code {s.code}{s.spawn && `. Spawn: ${s.spawn}`}{s.missionsDone > 0 && `. ${s.missionsDone} missions`}</p>
             <ul>
               {ROLES.map((r) => {
@@ -28,11 +32,11 @@ export function Squads({ view }: { view: HostView }) {
                   <li key={r} className={`role-${r}`}>
                     {p ? (
                       <button type="button" onClick={() => setChosen(p.id)}>
-                        <span className="role-mark small-mark"><Icon name={r} size={15} label={ROLE_INFO[r].name} /></span>
-                        <span className="grow">{p.name}<span className="small soft"> {!p.online ? 'offline' : view.match.status === 'lobby' ? (p.ready ? 'ready' : '') : p.station ?? ''}</span></span>
+                        <span className="role-mark small-mark"><Icon name={r} size={15} /></span>
+                        <span className="grow"><span className="role-name">{ROLE_INFO[r].name}</span> {p.name}<span className="small soft"> {!p.online ? 'offline' : view.match.status === 'lobby' ? (p.ready ? 'ready' : '') : p.station ?? ''}</span></span>
                         <span className={`tabular ${p.hp === 0 ? 'bad' : ''}`}>{p.hp}</span>
                       </button>
-                    ) : <span className="vacant"><span className="role-mark small-mark"><Icon name={r} size={15} /></span>No {ROLE_INFO[r].name}</span>}
+                    ) : <span className="vacant"><span className="role-mark small-mark"><Icon name={r} size={15} /></span><span><span className="role-name">{ROLE_INFO[r].name}</span> open</span></span>}
                   </li>
                 );
               })}
@@ -43,6 +47,16 @@ export function Squads({ view }: { view: HostView }) {
       {player && <PlayerSheet p={player} view={view} onClose={() => setChosen(null)} />}
       {squad && <ScoreSheet squad={squad} onClose={() => setScoring(null)} />}
     </div>
+  );
+}
+
+function HostPhoto({ id, squad }: { id: string; squad: HostView['squads'][number] }) {
+  const url = usePhoto(id);
+  return (
+    <figure className="host-photo">
+      {url && <img src={url} alt={`${squad.name}, squad photo`} />}
+      <ConfirmButton kind="quiet" label="Remove photo" title={`Remove ${squad.name}’s photo?`} confirm="Remove photo" onConfirm={() => act(() => api('DELETE', `/api/host/photo/${squad.id}`), 'Photo removed')}><p>It is deleted from the server. The squad can take another one before the match starts.</p></ConfirmButton>
+    </figure>
   );
 }
 

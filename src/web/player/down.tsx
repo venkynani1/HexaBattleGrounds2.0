@@ -21,7 +21,7 @@ export function Down({ view }: { view: PlayerView }) {
     <div className="cover down" role="dialog" aria-modal="true" aria-label="Knocked out">
       <h1>Knocked out</h1>
       <p className="huge"><Countdown to={me.recoverAt ?? 0} /></p>
-      <p>Stay where you are. You come back with {match.config.recoveryHp} HP.{medic && medic.hp > 0 && ` ${medic.name} can revive you sooner at this station.`}</p>
+      <p>Stay where you are. You come back with {match.config.recoveryHp} HP.{medic && medic.hp > 0 && ` ${medic.name}, The Clutch, can revive you sooner at this station.`}</p>
       {recovery && !recovery.used && (
         <form className="stack recovery" onSubmit={(e) => void submit(e)}>
           <label htmlFor="recovery">Solve this once to come back 15 seconds sooner</label>

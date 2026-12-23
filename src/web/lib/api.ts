@@ -33,4 +33,10 @@ export async function planImage(floorId: string, token?: string): Promise<Blob> 
   if (!response.ok) throw new ApiError(response.status, 'no_plan', 'The floor plan did not load');
   return response.blob();
 }
+/** Squad photos are for that squad and the host only, so they are fetched with the session too. */
+export async function photoImage(id: string, token?: string): Promise<Blob> {
+  const response = await fetch(`/api/photo/${encodeURIComponent(id)}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) throw new ApiError(response.status, 'no_photo', 'The squad photo did not load');
+  return response.blob();
+}
 export const loadPlan = async (floorId: string, token?: string): Promise<string> => URL.createObjectURL(await planImage(floorId, token));

@@ -146,7 +146,7 @@ describe('running missions', () => {
     expect(errorCode(() => submit(a.gunner, 'm-atrium-vault', '0000'))).toBe('locked');
   });
 
-  it('leaves encrypted messages to the Decoder, unless that player has been offline for a while', () => {
+  it('leaves encrypted messages to The Hacker, unless that player has been offline for a while', () => {
     const { w, a, all, begin, answer, submit } = live();
     all(a, 's-cafe');
     begin(a.scout, 'm-cafe-cipher');
@@ -213,11 +213,12 @@ describe('items', () => {
     const squad = w.engine.state.squads[a.id]!;
     squad.items = { medkit: 1, shield: 2, ammo: 1, pulse: 1, cipherkey: 1 };
     const use = (who: string, item: 'medkit' | 'shield' | 'ammo' | 'pulse' | 'cipherkey', targetId?: string) => w.do<Note>(who, { type: 'item', item, targetId });
-    expect(errorCode(() => use(a.scout, 'medkit', a.gunner))).toBe('full_hp');
+    expect(errorCode(() => use(a.scout, 'medkit', a.gunner))).toBe('wrong_role');
+    expect(errorCode(() => use(a.medic, 'medkit', a.gunner))).toBe('full_hp');
     w.engine.player(a.gunner).hp = 40;
-    use(a.scout, 'medkit', a.gunner);
+    use(a.medic, 'medkit', a.gunner);
     expect(w.view(a.gunner).me.hp).toBe(65);
-    expect(errorCode(() => use(a.scout, 'medkit', a.gunner))).toBe('no_item');
+    expect(errorCode(() => use(a.medic, 'medkit', a.gunner))).toBe('no_item');
     use(a.medic, 'shield');
     expect(errorCode(() => use(a.medic, 'shield'))).toBe('has_shield');
     w.engine.player(a.gunner).ammo = 0;
@@ -226,7 +227,7 @@ describe('items', () => {
     expect(errorCode(() => use(a.scout, 'pulse'))).toBe('charged');
     expect(errorCode(() => use(a.decoder, 'cipherkey'))).toBe('no_mission');
     begin(a.scout, 'm-cafe-cipher');
-    expect(use(a.decoder, 'cipherkey').note).toBe(`The answer starts with ${answer(a, 'm-cafe-cipher')[0]}`);
+    expect(use(a.decoder, 'cipherkey').note).toContain(`_ ${answer(a, 'm-cafe-cipher')[1]} _`);
     expect(squad.items).toEqual({ medkit: 0, shield: 1, ammo: 0, pulse: 1, cipherkey: 0 });
   });
 });

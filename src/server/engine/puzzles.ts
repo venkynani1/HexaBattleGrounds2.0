@@ -1,5 +1,5 @@
 import type { MissionDef } from '../../shared/campus.ts';
-import { ROLES } from '../../shared/constants.ts';
+import { ROLES, ROLE_INFO } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import { between, pick, shuffle } from './ids.ts';
 import type { Random } from './ids.ts';
@@ -50,7 +50,7 @@ function vault(r: Random, difficulty: number): Puzzle {
   };
 }
 
-function cipher(r: Random, difficulty: number): Puzzle {
+function cipher(r: Random, difficulty: number, submitRole: Role): Puzzle {
   const word = pick(r, WORDS);
   const by = between(r, 3, 12);
   const key = pick(r, KEYS);
@@ -59,7 +59,7 @@ function cipher(r: Random, difficulty: number): Puzzle {
   const source = reversed ? [...word].reverse().join('') : word;
   const text = vigenere ? shift(source, (i) => key.charCodeAt(i % key.length) - 65) : shift(source, () => by);
   return {
-    shared: 'Recover the original word. The Decoder enters it.',
+    shared: `Recover the original word. ${ROLE_INFO[submitRole].name} enters it.`,
     parts: {
       decoder: `Intercepted text: ${text}`,
       scout: vigenere
@@ -69,7 +69,7 @@ function cipher(r: Random, difficulty: number): Puzzle {
       medic: reversed ? 'After shifting, read the word backwards.' : `The original word ends with ${word.at(-1)}.`,
     },
     answers: [word],
-    submitRole: 'decoder',
+    submitRole,
   };
 }
 
@@ -103,7 +103,7 @@ function timed(r: Random, difficulty: number): Puzzle {
   const minus = between(r, 3, 5 + difficulty * 3);
   const plus = between(r, 4, 9 + difficulty * 6);
   return {
-    shared: 'Work in order: Gunner, Scout, Decoder, Medic. Enter the final number before time runs out.',
+    shared: 'Work in order: The Boss, The Stalker, The Hacker, The Clutch. Enter the final number before time runs out.',
     parts: {
       gunner: `Start with ${start}.`,
       scout: `Multiply by ${times}.`,
@@ -142,10 +142,10 @@ function specialists(r: Random): Puzzle {
   };
 }
 
-export function makePuzzle(def: Pick<MissionDef, 'type' | 'difficulty' | 'question' | 'answers'>, r: Random): Puzzle | null {
+export function makePuzzle(def: Pick<MissionDef, 'type' | 'difficulty' | 'question' | 'answers'>, r: Random, submitRole: Role = 'decoder'): Puzzle | null {
   switch (def.type) {
     case 'vault': return vault(r, def.difficulty);
-    case 'cipher': return cipher(r, def.difficulty);
+    case 'cipher': return cipher(r, def.difficulty, submitRole);
     case 'signal': return signal(r, def.difficulty);
     case 'timed': return timed(r, def.difficulty);
     case 'roles': return specialists(r);

@@ -50,6 +50,15 @@ Station codes can be photographed and shared. Keep a marshal near busy stations,
   down it waits, paused, for you to press **Resume match**.
 - **Have a fallback for the emergency stop.** It needs the network, so agree on a phone chain or a whistle as well.
 
+## Squad selfies and LinkedIn
+
+In the lobby and during deployment, The Boss can take or choose one squad photo, after confirming that everyone in it agrees. It is optional and
+never delays the start. Only that squad and you can see it. Any squad member can remove it, and so can you, under **Squads**. It is deleted with its
+match, at the latest when the retention period ends.
+
+After the match every player finds a memory card and a draft LinkedIn post on the results page. Put the people, pages and hashtags you want at the
+end of every post under **Rules, LinkedIn post**, before the match starts. Players share it themselves. The game never posts anything.
+
 ## Afterwards
 
 Results appear on every phone. **History** keeps them and offers a CSV. Finished matches are deleted after 30 days unless you change

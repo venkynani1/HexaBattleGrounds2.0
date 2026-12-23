@@ -361,6 +361,10 @@ export class SharedMatchService extends MatchService {
     return out;
   }
 
+  protected override mutate<T>(run: (engine: Engine) => T): Promise<T> {
+    return this.apply((wall) => { this.engine.tick(wall); return run(this.engine); });
+  }
+
   override async newMatch(keepSquads: boolean, config: unknown): Promise<{ code: string }> {
     const content = await this.freshContent();
     const rules = config === undefined ? undefined : GameConfigSchema.parse(config);
@@ -373,7 +377,7 @@ export class SharedMatchService extends MatchService {
       extra.push(async (q) => {
         await this.repo.writeMatch(q, old.id, 'ended', JSON.stringify(old), results, wall);
         await this.repo.createMatch(next.state, q);
-        if (keepSquads) await this.repo.movePlayerSessions(old.id, next.state.id, q);
+        if (keepSquads) await this.repo.moveToMatch(old.id, next.state.id, q);
       });
       this.engine = next;
       this.snap.acks = {};

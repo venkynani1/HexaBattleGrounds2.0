@@ -1,6 +1,10 @@
 import { useState } from 'react';
+import { SHOOTER } from '../../shared/constants.ts';
 import type { PlayerView } from '../../shared/protocol.ts';
 import { Button, Sheet } from '../ui/common.tsx';
+import { squadNumber } from '../lib/names.ts';
+import { Memories } from './memories.tsx';
+import { Formation } from './roles.tsx';
 import { Board } from './scores.tsx';
 import { useStore } from './store.ts';
 
@@ -17,7 +21,7 @@ export function Results({ view }: { view: PlayerView }) {
   const shared = row && board.filter((r) => r.rank === row.rank).length > 1;
   const stats: [string, number][] = [
     ['Stations visited', me.stats.stations], ['Missions', me.stats.missions],
-    ...(me.role === 'gunner' ? [['Hits', me.stats.hits], ['Knockouts', me.stats.knockouts], ['Shots', me.stats.shots]] as [string, number][] : []),
+    ...(me.role === SHOOTER ? [['Hits', me.stats.hits], ['Knockouts', me.stats.knockouts], ['Shots', me.stats.shots]] as [string, number][] : []),
     ...(me.role === 'medic' ? [['HP healed', me.stats.healed], ['Revives', me.stats.revives]] as [string, number][] : []),
     ['Times knocked out', me.stats.downs],
   ];
@@ -26,12 +30,15 @@ export function Results({ view }: { view: PlayerView }) {
       <header className="stack">
         <p className="soft">Operation complete{match.config.practice && '. Practice match'}</p>
         {row && <p className="place">{row.rank === 1 ? (shared ? 'Shared win' : 'Winners') : `${ordinal(row.rank)}${shared ? ' (shared)' : ''}`}</p>}
+        <p className="squad-number">{squadNumber(squad.number)}</p>
         <h2>{squad.name}, {squad.score} points</h2>
       </header>
+      <Formation members={squad.members} me={me.id} />
       <section className="stack">
         <h3>{me.name}, your match</h3>
         <dl className="stats">{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="tabular">{value}</dd></div>)}</dl>
       </section>
+      <Memories view={view} rank={row?.rank ?? null} />
       <section className="stack"><h3>Final standings</h3><Board mine={squad.id} /></section>
       <Button kind="quiet" onClick={() => setLeaving(true)}>Leave this match</Button>
       {leaving && (

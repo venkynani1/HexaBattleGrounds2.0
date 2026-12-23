@@ -28,7 +28,7 @@ function Connecting() {
   const signOut = useStore((s) => s.signOut);
   return (
     <main className="page centred">
-      <span className="plate"><Icon name="scout" size={40} /></span>
+      <span className="plate"><Icon name="eye" size={40} /></span>
       <h2>Finding your match</h2>
       <p className="soft">This needs a connection to the game server.</p>
       <Button kind="quiet" onClick={() => signOut('')}>Leave and join again</Button>

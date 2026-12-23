@@ -1,7 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cellName, readMirrors, walk } from '../../src/shared/boards.ts';
-import { ROLES, ROLE_INFO } from '../../src/shared/constants.ts';
+import { cellName, lineName, readCage, readLines, readMirrors, readPairs, walk } from '../../src/shared/boards.ts';
 import type { PlayerView, PuzzleView } from '../../src/shared/protocol.ts';
 import { solve } from '../../scripts/solve.ts';
 
@@ -29,6 +28,8 @@ export async function playBoard(at: Page, area: Locator, squad: Page[], find: Fi
   const intel = seen.flatMap((v) => v.parts.flatMap((p) => p.intel));
   const own = parts.flatMap((p) => p.intel);
   const button = (name: string | RegExp) => area.getByRole('button', { name });
+  const square = (c: number, size: number) => button(new RegExp(`^${cellName(c, size)}(,|$)`));
+  const key = (name: string) => area.locator('.keypad').getByRole('button', { name, exact: true });
   switch (board!.kind) {
     case 'laser':
       for (const [cell, dir] of readMirrors(intel)) {
@@ -36,36 +37,66 @@ export async function playBoard(at: Page, area: Locator, squad: Page[], find: Fi
         for (let i = 0; i <= dir; i++) await button(new RegExp(`^${cellName(cell, board!.size)}:`)).click();
       }
       break;
-    case 'circuit': {
-      const { size } = board!;
-      for (const [cell, turns] of [...answer].entries()) for (let i = 0; i < Number(turns); i++) await button(new RegExp(`^${cellName(cell, size)},`)).click();
+    case 'breaker': for (const d of answer) await key(d).click(); break;
+    case 'cages': {
+      // One total from a teammate goes in as a note first, because that is what players do.
+      const theirs = intel.map(readCage).find((x) => !own.some((d) => readCage(d).cage === x.cage))!;
+      await button('Note a total').click();
+      await square(board!.cages.indexOf(theirs.cage), board!.size).click();
+      for (const d of String(theirs.total)) await key(d).click();
+      await button('Fill numbers').click();
+      for (const [c, d] of [...answer].entries()) { await square(c, board!.size).click(); await key(d).click(); }
       break;
     }
-    case 'lights': for (const c of answer) await button(new RegExp(`^${cellName(parseInt(c, 36), board!.size)},`)).click(); break;
-    case 'breaker': for (const d of answer) await area.locator('.keypad').getByRole('button', { name: d, exact: true }).click(); break;
-    case 'echo': for (const d of answer) await area.locator('.beat-keys').getByRole('button', { name: d === '0' ? 'Silent' : ROLE_INFO[ROLES[Number(d) - 1]!].name }).click(); break;
-    case 'cameras':
-      await button('Draw the way').click();
-      for (const c of walk(board!.size, board!.from, answer)!.slice(1)) await button(new RegExp(`^${cellName(c, board!.size)}(,|$)`)).click();
+    case 'mines': {
+      const [cell, n] = [...readPairs(intel)].find(([c]) => !own.some((d) => Math.floor(d / 10) === c))!;
+      await button('Note a number').click();
+      await square(cell, board!.size).click();
+      await key(String(n)).click();
+      await button('Mark mines').click();
+      for (const [c, d] of [...answer].entries()) if (d === '1') await square(c, board!.size).click();
       break;
-    case 'lineup':
-      for (const [i, letter] of [...answer].entries()) {
-        await area.locator('.agent-pool').getByRole('button', { name: new RegExp(`^${letter}`) }).click();
-        await button(new RegExp(`^Place ${i + 1}:`)).click();
+    }
+    case 'blueprint': {
+      const [line, code] = [...readLines(intel)].find(([l]) => !readLines(own).has(l))!;
+      const head = button(new RegExp(`^${lineName(line, board!.size)}:`));
+      await head.click();
+      for (const d of code) await key(d).click();
+      await head.click();
+      for (const [c, d] of [...answer].entries()) if (d === '1') await square(c, board!.size).click();
+      break;
+    }
+    case 'guards': for (const [y, d] of [...answer].entries()) { const c = square(y * board!.size + Number(d) - 1, board!.size); await c.click(); await c.click(); } break;
+    case 'rotor':
+      await button(/^Step 4, letter 1:/).click();
+      for (const c of answer) await area.locator('.alphabet').getByRole('button', { name: c, exact: true }).click();
+      break;
+    case 'gates':
+      for (const [gate, type] of readPairs(intel)) {
+        if (own.some((d) => Math.floor(d / 10) === gate)) continue;
+        for (let i = 0; i <= type; i++) await button(new RegExp(`^Gate ${gate + 1}:`)).click();
       }
+      for (const [i, on] of [...answer].entries()) if (on === '1') await button(new RegExp(`^Switch ${String.fromCharCode(65 + i)},`)).click();
       break;
-    case 'display':
-      for (let s = 0; s < board!.digits * 7; s++) {
-        const others = intel.filter((x) => x === s).length - own.filter((x) => x === s).length;
-        if (others % 2) await button(new RegExp(`^${Math.floor(s / 7) + 1}${'ABCDEFG'[s % 7]},`)).click();
+    case 'liars': for (const [i, d] of [...answer].entries()) for (let n = 0; n < (d === '1' ? 1 : 2); n++) await button(new RegExp(`^${board!.suspects[i]}:`)).click(); break;
+    case 'getaway': {
+      const cells = walk(board!.size, board!.from, answer)!.slice(1);
+      const tolls = readPairs(intel);
+      for (const c of cells) {
+        if (own.some((d) => Math.floor(d / 10) === c)) continue;
+        await square(c, board!.size).click();
+        await key(String(tolls.get(c))).click();
       }
+      await button('Drive').click();
+      for (const c of cells) await square(c, board!.size).click();
       break;
+    }
   }
 }
 
 /** Tries codes on a code breaker, reading the lock's answer after each one, until `done` shows. */
 export async function crack(at: Page, area: Locator, squad: Page[], find: Find, done: Locator, onTry?: (n: number) => Promise<void>): Promise<void> {
-  for (let n = 0; n < 8 && !(await done.count()); n++) {
+  for (let n = 0; n < 9 && !(await done.count()); n++) {
     await playBoard(at, area, squad, find);
     await onTry?.(n);
     await area.getByRole('button', { name: 'Submit' }).click();

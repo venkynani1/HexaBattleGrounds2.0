@@ -3,10 +3,12 @@ import type { ItemKind, WorldEventKind } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
 import { challengeDue, nameFor, publicName, startChallenge } from './hunt.ts';
 import { newId, pick } from './ids.ts';
+import type { Random } from './ids.ts';
 import { maySubmit, wrong } from './missions.ts';
 import { makePuzzle, matches, soloPuzzle, solves } from './puzzles.ts';
+import { closingNumbers } from './radar.ts';
 import { must } from './state.ts';
-import type { Player, Squad } from './state.ts';
+import type { Player, Squad, SquadCore } from './state.ts';
 
 /* ---------- Phases and contraction ---------- */
 
@@ -38,6 +40,10 @@ export function advanceTimeline(e: Engine): void {
 }
 
 function closingNames(e: Engine, ring: number): string {
+  if (e.state.config.hunt) {
+    const numbers = closingNumbers(e, ring);
+    return numbers.length ? `QR ${numbers.join(', ')}` : 'No QR codes';
+  }
   const names = e.zones().filter((z) => z.kind === 'play' && z.closesAtRing === ring).map((z) => z.name);
   return names.length ? names.join(', ') : 'No zones';
 }
@@ -76,7 +82,9 @@ export function endMatch(e: Engine): void {
   s.events = [];
   s.drops = [];
   // Positions are for playing with, so nothing of them outlives the match.
-  for (const p of Object.values(s.players)) { p.place = null; p.zoneHitAt = null; }
+  for (const p of Object.values(s.players)) { p.place = null; p.spot = null; p.zoneHitAt = null; }
+  s.origin = null;
+  s.learned = {};
   const top = e.board().filter((r) => r.rank === 1);
   e.emit({ all: true }, 'ended', top.length ? `Operation complete. ${top.map((r) => r.name).join(' and ')} ${top.length > 1 ? 'share the win' : 'win'}` : 'Operation complete', 'good');
 }
@@ -166,12 +174,10 @@ function beginFinale(e: Engine): void {
   e.emit({ all: true }, 'finale', text, 'bad');
 }
 
-export function openChallenge(e: Engine, squad: Squad): void {
-  squad.core = {
-    stage: 'breach', puzzle: makePuzzle({ type: 'cameras', difficulty: 2 }, e.random)!,
-    attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
-  };
-}
+export const newCore = (random: Random): SquadCore => ({
+  stage: 'breach', puzzle: makePuzzle({ type: 'guards', difficulty: 2 }, random)!, attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
+});
+export function openChallenge(e: Engine, squad: Squad): void { squad.core = newCore(e.random); }
 
 export const coreNeeded = (e: Engine, squad: Squad): number => e.minPresent(squad.id, e.state.config.finaleMinPresent);
 
@@ -229,7 +235,7 @@ export function syncCore(e: Engine, p: Player, squad: Squad): unknown {
   core.lockedUntil = 0;
   core.hint = '';
   core.hints = 0;
-  core.puzzle = makePuzzle({ type: 'display', difficulty: 2 }, e.random, 'gunner')!;
-  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. Rebuild the display, and The Boss enters the final code', 'good');
+  core.puzzle = makePuzzle({ type: 'rotor', difficulty: 2 }, e.random, 'gunner')!;
+  e.emit({ squadId: squad.id }, 'core.sync', 'Squad synchronised. Run the cipher machine, and The Boss enters the final word', 'good');
   return { note: 'Synchronised' };
 }

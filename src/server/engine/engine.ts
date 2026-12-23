@@ -1,3 +1,4 @@
+import { BOARD_KINDS } from '../../shared/boards.ts';
 import { allZones, campusProblems, stationNumbers } from '../../shared/campus.ts';
 import type { Checkpoint, Floor, MissionDef, Zone, ZoneRef } from '../../shared/campus.ts';
 import { metresBetween, outdoorFits } from '../../shared/geo.ts';
@@ -12,6 +13,7 @@ import type { Random } from './ids.ts';
 import * as hunt from './hunt.ts';
 import * as missions from './missions.ts';
 import * as operations from './operations.ts';
+import * as radar from './radar.ts';
 import * as roles from './roles.ts';
 import { must } from './state.ts';
 import type { GameEvent, MatchContent, MatchState, Player, Squad } from './state.ts';
@@ -392,7 +394,7 @@ export class Engine {
     p.presence = { stationId: station.id, until: Math.max(this.clock, s.timeline!.liveAt) + s.config.presenceSec * 1000 };
     if (p.lastStationId !== station.id) p.stats.stations += 1;
     p.lastStationId = station.id;
-    if (s.config.hunt) hunt.placeAtStation(this, p, station);
+    if (s.config.hunt) { hunt.placeAtStation(this, p, station); radar.trackScan(this, p, station, position); }
     p.nextStationAt = this.clock + s.config.minTravelSec * 1000;
 
     const notes = [`Checked in at ${station.label}`];
@@ -662,12 +664,13 @@ export class Engine {
 /** Fills in what a match saved by an earlier version does not have yet. Everything it does have is kept. */
 function upgrade(state: MatchState): MatchState {
   const { config } = state;
-  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined) state.config = GameConfigSchema.parse(config);
+  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined || config.challengeCooldownSec === undefined) state.config = GameConfigSchema.parse(config);
   let last = Math.max(0, ...Object.values(state.squads).map((q) => q.number ?? 0));
   for (const squad of Object.values(state.squads)) squad.number ??= (last += 1);
-  // Puzzles from before the boards cannot be drawn or checked any more. The squad simply starts that mission again.
+  // Puzzles that this version cannot draw or check any more. The squad simply starts that mission again.
   for (const squad of Object.values(state.squads)) {
-    for (const [id, m] of Object.entries(squad.missions)) if (m.puzzle && 'roleAnswers' in m.puzzle) delete squad.missions[id];
+    for (const [id, m] of Object.entries(squad.missions)) if (m.puzzle && ('roleAnswers' in m.puzzle || (m.puzzle.board && !BOARD_KINDS.has(m.puzzle.board.kind)))) delete squad.missions[id];
+    if (squad.core && squad.core.stage !== 'captured' && !BOARD_KINDS.has(squad.core.puzzle.board?.kind ?? '')) squad.core = operations.newCore(secureRandom);
   }
   return state;
 }

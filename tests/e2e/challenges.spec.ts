@@ -8,7 +8,7 @@ import type { PlayerView } from '../../src/shared/protocol.ts';
 import { crack, listen, playBoard } from './play.ts';
 
 const SHOTS = process.env.E2E_SHOTS;
-const KINDS = ['laser', 'circuit', 'lights', 'breaker', 'echo', 'cameras', 'lineup', 'display'] as const satisfies MissionType[];
+const KINDS = ['cages', 'mines', 'blueprint', 'guards', 'rotor', 'gates', 'liars', 'getaway', 'laser', 'breaker'] as const satisfies MissionType[];
 
 test('a squad plays every kind of challenge with real taps', async ({ browser }) => {
   const errors: string[] = [];
@@ -28,12 +28,13 @@ test('a squad plays every kind of challenge with real taps', async ({ browser })
     const { revision } = await api('GET', '/api/host/campus');
     const { campus, revision: next } = (await api('POST', '/api/host/campus/sample', { revision })) as { campus: Campus; revision: number };
     const [first] = campus.missions;
-    campus.missions = kinds.map((type, i) => ({ ...first!, id: `m-${type}`, type, title: `Test ${type}`, brief: '', difficulty: (i % 3) + 1, minPresent: 2 }));
+    campus.missions = kinds.map((type, i) => ({ ...first!, id: `m-${type}`, type, title: `Test ${type}`, brief: '', difficulty: ((i + 2) % 3) + 1, minPresent: 2 }));
     return (await api('PUT', '/api/host/campus', { campus, revision: next })).codes as Record<string, string>;
   }, KINDS);
   await host.getByRole('button', { name: 'Rules' }).click();
   await host.getByRole('button', { name: 'Practice defaults' }).click();
   await host.getByLabel(/^Live location game/).uncheck();
+  await host.getByLabel(/^Cooldown seconds between challenges/).fill('3');
   await host.getByRole('button', { name: 'Save rules' }).click();
   await expect(host.getByText('Rules saved')).toBeVisible();
   await host.reload();
@@ -75,15 +76,15 @@ test('a squad plays every kind of challenge with real taps', async ({ browser })
   const pages = ROLES.map((r) => squad[r]);
   if (SHOTS) await squad.medic.screenshot({ path: `${SHOTS}/challenge-list.png` });
 
-  for (const kind of KINDS) {
+  for (const [n, kind] of KINDS.entries()) {
     await test.step(MISSION_INFO[kind].name, async () => {
       const title = `Test ${kind}`;
       const by = squad.decoder;
-      await squad.scout.locator('.mission', { hasText: title }).getByRole('button', { name: 'Start mission' }).click();
+      await squad.scout.locator('.mission', { hasText: title }).getByRole('button', { name: 'Start challenge' }).click();
       for (const page of pages) await expect(page.locator('.mission.active .arena')).toBeVisible();
       const area = by.locator('.mission.active');
       if (kind === 'breaker') await expect(squad.medic.getByText('Tell The Hacker. They enter the answer.')).toBeVisible();
-      const done = by.locator('.mission.done', { hasText: title });
+      const done = by.getByText(`${n + 1} of ${KINDS.length} solved here`);
       const find = (v: PlayerView) => v.missions.find((m) => m.type === kind)!;
       // Pictures wait for the last splash to clear.
       const picture = async () => {
@@ -92,16 +93,17 @@ test('a squad plays every kind of challenge with real taps', async ({ browser })
         await area.scrollIntoViewIfNeeded();
         await by.screenshot({ path: `${SHOTS}/challenge-${kind}.png` });
       };
-      if (kind === 'breaker') await crack(by, area, pages, find, done, async (n) => { if (n === 1) await picture(); });
+      if (kind === 'breaker') await crack(by, area, pages, find, done, async (i) => { if (i === 1) await picture(); });
       else {
         await playBoard(by, area, pages, find);
         await picture();
         await area.getByRole('button', { name: 'Submit' }).click();
       }
       await expect(done).toBeVisible();
-      if (SHOTS && kind === 'laser') await by.screenshot({ path: `${SHOTS}/challenge-won.png` });
+      if (SHOTS && kind === 'cages') await by.screenshot({ path: `${SHOTS}/challenge-won.png` });
     });
   }
+  await expect(squad.decoder.getByRole('heading', { name: 'All solved here' })).toBeVisible();
   await expect(squad.medic.locator('.vitals strong.tabular')).toHaveText('100');
   expect(errors).toEqual([]);
 });

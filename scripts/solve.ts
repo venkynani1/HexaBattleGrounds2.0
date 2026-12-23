@@ -1,4 +1,6 @@
-import { lampsToText, MOVES, portName, powered, pressLamp, rate, readDigit, readMirrors, trace, turnTile, walk } from '../src/shared/boards.ts';
+import { portName, rate, readCage, readLines, readMirrors, readPairs, ROTOR_STEPS, runStep, signals, trace } from '../src/shared/boards.ts';
+import { cheapest, CLAIMS } from '../src/server/engine/puzzles.ts';
+import { solveBlueprint, solveCages, solveGuards, solveMines } from '../src/server/engine/solvers.ts';
 import type { Try } from '../src/shared/boards.ts';
 import { ROLES } from '../src/shared/constants.ts';
 import type { Role } from '../src/shared/constants.ts';
@@ -20,64 +22,53 @@ export function solve(phones: (Seen | null | undefined)[]): string | null {
   const intel = ROLES.flatMap((r) => part.get(r)?.intel ?? []);
   switch (board.kind) {
     case 'laser': return board.entries.map((p) => portName(trace(board.size, readMirrors(intel), p).exit)).join('');
-    case 'circuit': return grid(board.size, board.tiles, board.source);
-    case 'lights': return lamps(board.size, board.on);
     case 'breaker': return code(board, part, first.tries ?? []);
-    case 'echo': {
-      const row = Array<number>(board.beats).fill(0);
-      ROLES.forEach((r, i) => part.get(r)?.intel.forEach((at) => { row[at] = i + 1; }));
-      return row.join('');
+    case 'cages': return solveCages(board.size, board.cages, intel.map(readCage), 1)[0]?.join('') ?? null;
+    case 'mines': {
+      const found = solveMines(board.size, board.mines, readPairs(intel), 1)[0];
+      return found ? bits(board.size ** 2, (i) => found.includes(i)) : null;
     }
-    case 'cameras': {
-      const routes = new Map([[board.from, '']]);
-      for (const cell of routes.keys()) {
-        for (const m of MOVES) {
-          const next = walk(board.size, cell, m)?.[1];
-          if (next !== undefined && !intel.includes(next) && !routes.has(next)) routes.set(next, routes.get(cell)! + m);
-        }
+    case 'blueprint': {
+      const lines = readLines(intel);
+      const found = solveBlueprint(board.size, Array.from({ length: board.size * 2 }, (_, i) => lines.get(i) ?? '?'), 1)[0];
+      return found ? bits(found.length, (i) => found[i]!) : null;
+    }
+    case 'guards': return solveGuards(board.size, board.areas, new Set(intel), 1)[0]?.map((x) => x + 1).join('') ?? null;
+    case 'rotor': {
+      const steps = [...part.values()].map((p) => p.text).sort();
+      let { text } = board;
+      for (const say of steps) {
+        const numbers = [...say.replace(/^Step \d: /, '').matchAll(/\d+/g)].map((m) => Number(m[0]));
+        const kind = ROTOR_STEPS.findIndex((_, k) => say.includes(ROTOR_STEPS[k]!.say(numbers[0]!, k === 4 ? numbers.at(-1)! : 0)) || (k === 4 && say.includes(ROTOR_STEPS[4]!.say(numbers[5]!, numbers.at(-1)!))) || (k === 5 && say.includes(ROTOR_STEPS[5]!.say(numbers[1]!, 0))));
+        const [a, b] = kind === 4 ? [numbers[5]!, numbers.at(-1)!] : kind === 5 ? [numbers[1]!, 0] : [numbers[0] ?? 0, 0];
+        text = runStep(text, { kind, a, b });
       }
-      return routes.get(board.to) ?? null;
+      return text;
     }
-    case 'lineup': return lineup(board.agents, ROLES.flatMap((r) => part.get(r)?.text.split('\n') ?? []));
-    case 'display': {
-      const digits = Array.from({ length: board.digits }, (_, i) => readDigit(new Set(Array.from({ length: 7 }, (__, s) => s).filter((s) => intel.filter((x) => x === i * 7 + s).length % 2 === 1))));
-      return digits.includes(null) ? null : digits.join('');
+    case 'gates': {
+      const types = readPairs(intel);
+      for (let n = 0; n < 2 ** board.switches; n++) {
+        const all = signals(board, types, Array.from({ length: board.switches }, (_, i) => Boolean(n & (1 << i))));
+        if (board.lamps.every((l) => all[l])) return bits(board.switches, (i) => Boolean(n & (1 << i)));
+      }
+      return null;
     }
+    case 'liars': return liars(board.suspects, board.liars, ROLES.flatMap((r) => part.get(r)?.text.split('\n') ?? []));
+    case 'getaway': return cheapest(board.size, board.from, board.to, readPairs(intel)).route;
   }
 }
 
-function grid(size: number, tiles: number[], source: number): string | null {
-  const turns: number[] = [];
-  const set: number[] = [];
-  const go = (i: number): boolean => {
-    if (i === tiles.length) return powered(size, set, source).size === tiles.length;
-    const x = i % size;
-    for (let t = 0; t < 4; t++) {
-      const m = turnTile(tiles[i]!, t);
-      if (turns.length > i) { turns.length = i; set.length = i; }
-      if (Boolean(m & 8) !== (x > 0 && Boolean(set[i - 1]! & 2))) continue;
-      if (Boolean(m & 1) !== (i >= size && Boolean(set[i - size]! & 4))) continue;
-      if ((x === size - 1 && m & 2) || (i >= size * (size - 1) && m & 4)) continue;
-      turns.push(t);
-      set.push(m);
-      if (go(i + 1)) return true;
-    }
-    return false;
-  };
-  return go(0) ? turns.join('') : null;
-}
+const bits = (n: number, on: (i: number) => boolean): string => Array.from({ length: n }, (_, i) => Number(on(i))).join('');
 
-/** Tries every first row, then lets each row put out the one above it. */
-function lamps(size: number, start: number[]): string | null {
-  for (let row = 0; row < 2 ** size; row++) {
-    let on: Set<number> = new Set(start);
-    const pressed: number[] = [];
-    for (let c = 0; c < size ** 2; c++) {
-      if (c < size ? !(row & (1 << c)) : !on.has(c - size)) continue;
-      pressed.push(c);
-      on = pressLamp(size, on, c);
-    }
-    if (on.size === 0) return lampsToText(pressed);
+function liars(names: string[], count: number | null, statements: string[]): string | null {
+  const claims = statements.map((s) => {
+    const [, who, what] = /^(\S+) says: “(.*)”$/.exec(s)!;
+    const [a, b] = names.filter((n) => new RegExp(`\\b${n}\\b`).test(what!)).sort((x, y) => what!.indexOf(x) - what!.indexOf(y));
+    return { who: names.indexOf(who!), a: names.indexOf(a!), b: names.indexOf(b ?? ''), claim: CLAIMS.find((c) => c.say(a!, b ?? '') === what)! };
+  });
+  for (let n = 0; n < 2 ** names.length; n++) {
+    const lies = (i: number): boolean => Boolean(n & (1 << i));
+    if ((count === null || names.filter((_, i) => lies(i)).length === count) && claims.every((c) => c.claim.holds(lies(c.a), lies(c.b)) !== lies(c.who))) return bits(names.length, lies);
   }
   return null;
 }
@@ -98,26 +89,4 @@ function code({ slots, digits }: { slots: number; digits: number }, part: Map<Ro
     return tries.every((t) => { const r = rate(guess, t.code); return r.exact === t.exact && r.near === t.near; }) ? guess : null;
   };
   return go('');
-}
-
-function lineup(agents: string[], clues: string[]): string | null {
-  const holds = (order: string[], clue: string): boolean => {
-    const [a, b] = agents.filter((n) => new RegExp(`\\b${n}\\b`).test(clue)).sort((x, y) => clue.indexOf(x) - clue.indexOf(y)).map((n) => order.indexOf(n)) as [number, number];
-    if (clue.includes('not at either end')) return a > 0 && a < agents.length - 1;
-    if (clue.includes('one of the ends')) return a === 0 || a === agents.length - 1;
-    if (clue.includes('place 1, 3 or 5')) return a % 2 === 0;
-    if (clue.includes('directly to the left')) return a + 1 === b;
-    if (clue.includes('somewhere to the left')) return a < b;
-    if (clue.includes('not next to')) return Math.abs(a - b) !== 1;
-    if (clue.includes('next to each other')) return Math.abs(a - b) === 1;
-    if (clue.includes('two people stand between')) return Math.abs(a - b) === 3;
-    throw new Error(`Unknown clue: ${clue}`);
-  };
-  const found: string[] = [];
-  const go = (order: string[]): void => {
-    if (order.length === agents.length) { if (clues.every((c) => holds(order, c))) found.push(order.map((n) => n[0]).join('')); return; }
-    for (const a of agents) if (!order.includes(a)) go([...order, a]);
-  };
-  go([]);
-  return found.length === 1 ? found[0]! : null;
 }

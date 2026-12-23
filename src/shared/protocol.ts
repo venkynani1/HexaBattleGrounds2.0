@@ -41,7 +41,7 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bindBadge'), code }),
   z.object({ type: z.literal('badge') }),
   z.object({ type: z.literal('mission.start'), missionId: id }),
-  z.object({ type: z.literal('mission.submit'), missionId: id, answer: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal('mission.submit'), missionId: id, answer: z.string().trim().min(1).max(100) }),
   z.object({ type: z.literal('fire'), badge: code.optional() }),
   z.object({ type: z.literal('reload') }),
   z.object({ type: z.literal('heal'), targetId: id }),
@@ -58,7 +58,7 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('support.submit'), answer: z.string().trim().min(1).max(60) }),
   z.object({ type: z.literal('drop.claim'), dropId: id }),
   z.object({ type: z.literal('broadcast'), answer: z.string().trim().min(1).max(60) }),
-  z.object({ type: z.literal('core.submit'), answer: z.string().trim().min(1).max(60) }),
+  z.object({ type: z.literal('core.submit'), answer: z.string().trim().min(1).max(100) }),
   z.object({ type: z.literal('core.sync') }),
   z.object({ type: z.literal('hazard'), message: z.string().trim().min(3).max(200) }),
 ]);
@@ -115,8 +115,14 @@ export interface CampusView {
 /** Where someone was last known to be. `at` is on the match clock, so that phones can show how old it is. */
 export interface PlaceView { floorId: string; x: number; y: number; at: number; gps: boolean }
 
-/** One player on everyone's map. Sent on its own, and only when it changes. `place` is null once they are off the map. */
-export interface PersonRow { id: string; name: string; squadId: string; squad: number; down: boolean; place: PlaceView | null }
+/** A spot on the players' map, in metres east and south of the middle of the site. */
+export interface SpotView { x: number; y: number; at: number; gps: boolean }
+
+/** One player on everyone's map. Sent on its own, and only when it changes. `qr` is their last scan. */
+export interface PersonRow { id: string; name: string; squadId: string; squad: number; down: boolean; spot: SpotView | null; qr: { number: number; at: number } | null }
+
+/** The safe circle on the players' map, in metres. */
+export interface RadarCircle { x: number; y: number; r: number; next: { r: number; at: number } | null }
 
 /** The safe circle on the Core's map, in map units where the map is 1000 high. */
 export interface CircleView { floorId: string; x: number; y: number; r: number; next: { r: number; at: number } | null }
@@ -126,8 +132,8 @@ export interface StationView {
   /** Mission titles, known once the squad has been there, or if the player is The Stalker. */
   missions: { title: string; type: MissionType; points: number; done: boolean }[] | null;
   drop: boolean;
-  /** Where it is. Only in the live location game, where the campus map leaves stations out. */
-  spot?: { number: number; label: string; zoneId: string; position: Point; core: boolean };
+  /** What the squad knows about a station it has found. Only in the live location game, which has no floor plan. */
+  spot?: { number: number; label: string; where: string };
 }
 
 export interface ZoneStateView { open: boolean; closesAt: number | null }
@@ -137,8 +143,12 @@ export interface PuzzleView { shared: string; board: Board | null; parts: { role
 
 export interface MissionView extends PuzzleView {
   id: string; type: MissionType; title: string; brief: string; points: number; minPresent: number;
-  timeLimitSec: number; status: 'available' | 'active' | 'done' | 'failed';
-  deadline: number | null; lockedUntil: number; retryAt: number | null;
+  difficulty: number; timeLimitSec: number; status: 'available' | 'active' | 'done' | 'failed';
+  deadline: number | null; lockedUntil: number;
+  /** The end of the wait after the last challenge here. */
+  retryAt: number | null;
+  /** Which one it is of all the challenges at its station. */
+  nth: number; total: number;
   hint: string;
   /** How many more characters of the answer a hint could reveal. */
   hintsLeft: number;
@@ -153,7 +163,7 @@ export interface ClueView { stationId: string; number: number; where: string; te
 
 export interface MemberView {
   id: string; name: string; role: Role; hp: number; shield: number; ready: boolean; online: boolean;
-  recoverAt: number | null; station: string | null; here: boolean; deployed: boolean; place: PlaceView | null;
+  recoverAt: number | null; station: string | null; here: boolean; deployed: boolean; spot: SpotView | null; qr: number | null;
 }
 
 export interface PlayerView {
@@ -196,8 +206,12 @@ export interface PlayerView {
   support: { prompt: string | null; retryAt: number; readyAt: number } | null;
   stations: StationView[];
   zones: Record<string, ZoneStateView>;
-  circle: CircleView | null;
+  circle: RadarCircle | null;
+  /** The QR codes that close when the zone shrinks next, once that has been announced. */
+  closing: number[];
   missions: MissionView[];
+  /** The squad's progress through the challenges at the station where this player is checked in. */
+  series: { done: number; total: number; readyAt: number } | null;
   events: { id: string; kind: WorldEventKind; until: number; text: string; broadcast?: { prompt: string; solved: boolean; lockedUntil: number } }[];
   drops: { id: string; stationId: string; label: string; until: number; left: number; claimed: boolean }[];
   pulse: { until: number; zones: { zoneId: string; count: number }[] } | null;
@@ -227,6 +241,8 @@ export interface HostView {
   hazards: { id: string; at: number; player: string; station: string | null; message: string; cleared: boolean }[];
   events: { id: string; kind: WorldEventKind; until: number }[];
   drops: { id: string; label: string; until: number; left: number }[];
+  /** Whether the game knows where the middle of the safe circle is. */
+  centred: boolean;
   problems: string[];
 }
 

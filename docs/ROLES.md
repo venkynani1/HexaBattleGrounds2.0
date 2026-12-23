@@ -16,9 +16,9 @@ missions. Pulsing, healing, reviving and overriding are never taken over.
 
 | For | Missions |
 | --- | --- |
-| Anyone, first one to finish | Power grid, blackout, courier route, local knowledge, open broadcast, supply drops |
+| Anyone, first one to finish | Courier route, local knowledge, open broadcast, supply drops |
 | A particular role | Recovery mission (The Clutch) |
-| The whole squad | Laser vault, code breaker, echo chamber, camera run, line-up, broken display, the Core. Each phone shows a different part. |
+| The whole squad | Vault sums, minefield, blueprint, guard posts, cipher machine, logic gates, interrogation, getaway route, laser vault, code breaker, the Core. Each phone shows a different part. |
 
 ## Costs and limits
 

@@ -60,7 +60,7 @@ class Bot {
   connect(token: string): Promise<void> {
     this.socket = io(urls[(servers += 1) % urls.length]!, { auth: { token }, transports: ['websocket'], forceNew: true });
     this.socket.on('view', (v: Partial<PlayerView>) => Object.assign(this.view, v));
-    this.socket.on('people', (rows: { id: string; place: unknown }[]) => { for (const row of rows) if (row.place) this.people.set(row.id, row.place); });
+    this.socket.on('people', (rows: { id: string; spot: unknown }[]) => { for (const row of rows) if (row.spot) this.people.set(row.id, row.spot); });
     this.socket.on('disconnect', (reason) => { if (running && reason !== 'io client disconnect') this.drops += 1; });
     this.socket.on('rotate', () => { rotations += 1; this.socket.disconnect().connect(); });
     return new Promise((done, fail) => {
@@ -115,11 +115,11 @@ async function play(squad: Bot[], codes: Record<string, string>): Promise<void> 
       await wait(400);
       if (by.scout.view.core?.stage === 'sync') await Promise.all(squad.map((b) => b.send({ type: 'core.sync' })));
     } else {
-      const m = by.decoder.view.missions.find((x) => x.status === 'available' && x.type !== 'relay' && x.type !== 'question');
+      const m = by.decoder.view.missions.find((x) => (x.status === 'available' || x.status === 'failed') && !x.retryAt && x.type !== 'relay' && x.type !== 'question');
       if (m && (await by.scout.send({ type: 'mission.start', missionId: m.id }))) {
         const seen = () => squad.map((b) => b.view.missions.find((x) => x.id === m.id && x.status === 'active'));
         // The code breaker takes several tries. Everything else is solved in one.
-        for (let i = 0; i < 8 && running; i++) {
+        for (let i = 0; i < 9 && running; i++) {
           await wait(i ? 3_200 : 400);
           const answer = solve(seen());
           if (!answer || (await by.decoder.send<{ correct?: boolean }>({ type: 'mission.submit', missionId: m.id, answer }))?.correct) break;

@@ -125,7 +125,7 @@ describe('The Hacker', () => {
     all('s-atrium');
     expect(errorCode(() => w.do(a.decoder, { type: 'override' }))).toBe('no_lock');
     w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
-    const guess = () => w.do(a.decoder, { type: 'mission.submit', missionId: 'm-atrium-code', answer: '1111' });
+    const guess = () => w.do(a.decoder, { type: 'mission.submit', missionId: 'm-atrium-code', answer: '11111' });
     guess();
     expect(errorCode(guess)).toBe('locked');
     w.do(a.decoder, { type: 'override' });

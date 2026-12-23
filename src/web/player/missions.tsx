@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { MISSION_INFO, MISSION_STYLE, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
+import { LEVELS, MISSION_INFO, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { MissionView, PlayerView, PuzzleView } from '../../shared/protocol.ts';
 import { formatTime, useMatchNow } from '../lib/clock.ts';
@@ -52,7 +52,7 @@ export function Clues({ parts, me }: { parts: PuzzleView['parts']; me: Role }) {
 }
 
 export function Missions({ view, onScan }: { view: PlayerView; onScan: () => void }) {
-  const { missions, me, events, drops, core, match } = view;
+  const { missions, me, events, drops, core, match, series } = view;
   const broadcast = events.find((e) => e.broadcast);
   if (match.status === 'deploy') {
     return <Empty title="Get to your spawn station" text="Missions open when the operation goes live. The map shows where your squad starts." />;
@@ -78,8 +78,9 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
       ))}
       {/* A running challenge fills the screen, so it goes first. */}
       {missions.toSorted((a, b) => Number(b.status === 'active') - Number(a.status === 'active')).map((m) => <Mission key={m.id} m={m} view={view} />)}
+      {series && <Series series={series} />}
       {!core && missions.length === 0 && !broadcast && match.status !== 'finale' && (
-        me.presence ? <Empty title="Nothing left here" text={match.config.hunt ? 'This QR code has nothing more for your squad. Go and find another one.' : 'This station has no missions for your squad. Pick another one on the map.'} />
+        me.presence ? <Empty title={series ? 'All solved here' : 'Nothing left here'} text={match.config.hunt ? 'This QR code has nothing more for your squad. Go and find another one.' : 'This station has no missions for your squad. Pick another one on the map.'} />
           : <Empty title="No missions yet" text={match.config.hunt ? 'QR codes are hidden around the site. Find one, scan it and solve what it holds. The Stalker can get clues.' : 'Missions belong to stations. Walk to one and scan its QR code.'} action={<Button onClick={onScan}><Icon name="scan" />Scan a station</Button>} />
       )}
     </div>
@@ -88,6 +89,12 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
 
 function Empty({ title, text, action }: { title: string; text: string; action?: React.ReactNode }) {
   return <div className="empty-state"><h3>{title}</h3><p className="soft">{text}</p>{action}</div>;
+}
+
+/** How far the squad is with the challenges at this station. */
+function Series({ series }: { series: NonNullable<PlayerView['series']> }) {
+  if (series.total < 2) return null;
+  return <p className="series" aria-label={`${series.done} of ${series.total} challenges solved here`}>{Array.from({ length: series.total }, (_, i) => <i key={i} className={i < series.done ? 'on' : i === series.done ? 'now' : ''} />)}<span>{series.done} of {series.total} solved here</span></p>;
 }
 
 function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
@@ -100,7 +107,7 @@ function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
     <section className={`mission ${m.status}`}>
       <header>
         <span className="kind"><MissionArt type={m.type} /></span>
-        <div className="grow"><h3>{m.title}</h3><p className="small soft">{MISSION_INFO[m.type].name}. {MISSION_STYLE[MISSION_INFO[m.type].style]}</p></div>
+        <div className="grow"><h3>{m.title}</h3><p className="small soft">{m.total > 1 && `Challenge ${m.nth} of ${m.total}. `}{MISSION_INFO[m.type].name}</p></div>
         <strong className="reward">{m.status === 'done' ? <Icon name="check" label="Complete" /> : `+${m.points * (doubled ? 2 : 1)}`}</strong>
       </header>
       {m.brief && m.status !== 'done' && <p>{m.brief}</p>}
@@ -108,13 +115,15 @@ function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
       {(m.status === 'available' || m.status === 'failed') && (
         <>
           <p>{MISSION_INFO[m.type].blurb}</p>
+          {waiting && <p className="cooling">This QR code is cooling down for your squad. Wait here, or go and find another one meanwhile.</p>}
           <ul className="terms">
-            {m.minPresent > 1 && <li><Icon name="squad" />{here} of {m.minPresent} here</li>}
+            {m.type !== 'relay' && m.type !== 'question' && <li><b>{LEVELS[m.difficulty - 1]}</b></li>}
+            {m.minPresent > 1 && <li><Icon name="squad" />{here} here, {m.minPresent} needed</li>}
             {m.timeLimitSec > 0 && <li><Icon name="clock" />{formatTime(m.timeLimitSec * 1000)}</li>}
             {m.type !== 'relay' && m.type !== 'question' && match.config.failDamage > 0 && <li className="risk"><Icon name="medic" />−{match.config.failDamage} HP if you fail</li>}
           </ul>
           <Button kind="main" disabled={here < m.minPresent || waiting} onClick={() => send({ type: 'mission.start', missionId: m.id })}>
-            {waiting ? <>Try again in <Countdown to={m.retryAt!} /></> : here < m.minPresent ? `Waiting for ${m.minPresent - here} more` : 'Start mission'}
+            {waiting ? <>Cooldown <Countdown to={m.retryAt!} /></> : here < m.minPresent ? `Waiting for ${m.minPresent - here} more` : 'Start challenge'}
           </Button>
         </>
       )}

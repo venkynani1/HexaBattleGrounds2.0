@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { cellName, lampsToText, MOVES, portCell, portName, powered, pressLamp, readDigit, readMirrors, trace, turnTile } from '../../shared/boards.ts';
+import {
+  around, blocks, cellName, GATE_RULES, GATES, lineCells, lineName, MOVES, OPERATIONS, portCell, portName, readCage, readLines, readMirrors, readPairs, routeCost, signals, trace,
+} from '../../shared/boards.ts';
 import type { Board, Mirror, Try } from '../../shared/boards.ts';
-import { ROLES, ROLE_INFO } from '../../shared/constants.ts';
-import type { Role } from '../../shared/constants.ts';
 import type { PuzzleView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
@@ -47,13 +47,15 @@ export function ChallengeBoard({ board, parts, tries, keep, locked, canSubmit, b
   const surface = () => {
     switch (board.kind) {
       case 'laser': return <Laser board={board} {...props} />;
-      case 'circuit': return <Circuit board={board} {...props} />;
-      case 'lights': return <Lights board={board} {...props} />;
       case 'breaker': return <Breaker key={tries.length} board={board} {...props} tries={tries} canType={canSubmit} />;
-      case 'echo': return <Echo board={board} {...props} />;
-      case 'cameras': return <Cameras board={board} {...props} />;
-      case 'lineup': return <Lineup board={board} {...props} />;
-      case 'display': return <Display board={board} {...props} />;
+      case 'cages': return <Cages board={board} {...props} />;
+      case 'mines': return <Mines board={board} {...props} />;
+      case 'blueprint': return <Blueprint board={board} {...props} />;
+      case 'guards': return <Guards board={board} {...props} />;
+      case 'rotor': return <Rotor board={board} {...props} />;
+      case 'gates': return <Gates board={board} {...props} />;
+      case 'liars': return <Liars board={board} {...props} />;
+      case 'getaway': return <Getaway board={board} {...props} />;
     }
   };
   return (
@@ -137,62 +139,6 @@ function Laser({ board, parts, keep, onChange }: BoardProps<'laser'>) {
   );
 }
 
-/* ---------- Power grid ---------- */
-
-function Circuit({ board, keep, onChange }: BoardProps<'circuit'>) {
-  const { size, tiles, source } = board;
-  const [turns, setTurns] = useKept<number[]>(keep, tiles.map(() => 0));
-  const live = powered(size, tiles.map((m, i) => turnTile(m, turns[i]!)), source);
-  const full = live.size === tiles.length;
-  const answer = full ? turns.map((t) => t % 4).join('') : '';
-  useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const S = 100;
-  const turn = (i: number) => { feedback('tap'); setTurns(turns.map((t, n) => (n === i ? t + 1 : t))); };
-  return (
-    <>
-      <svg viewBox={`-30 -36 ${size * S + 36} ${size * S + 42}`} className="board-svg" role="group" aria-label="Power grid">
-        <Labels size={size} step={S} />
-        {tiles.map((m, i) => (
-          <g key={i} className={`tile ${live.has(i) ? 'live' : ''}`} transform={`translate(${(i % size) * S} ${Math.floor(i / size) * S})`} {...tap(() => turn(i))} aria-label={`${cellName(i, size)}, ${live.has(i) ? 'powered' : 'dark'}`}>
-            <rect x="3" y="3" width="94" height="94" rx="10" />
-            <g className="wire" style={{ transform: `rotate(${turns[i]! * 90}deg)` }}>
-              <path d={[m & 1 && 'M50 50V4', m & 2 && 'M50 50H96', m & 4 && 'M50 50V96', m & 8 && 'M50 50H4'].filter(Boolean).join('')} />
-              <circle cx="50" cy="50" r={[1, 2, 4, 8].includes(m) ? 19 : 9} />
-            </g>
-            {i === source && <path className="bolt-mark" d="M56 20 30 56h16l-4 26 28-38H53z" />}
-          </g>
-        ))}
-      </svg>
-      <p className="how"><strong>{live.size}</strong> of {tiles.length} tiles have power</p>
-    </>
-  );
-}
-
-/* ---------- Blackout ---------- */
-
-function Lights({ board, parts, keep, onChange }: BoardProps<'lights'>) {
-  const { size } = board;
-  const [pressed, setPressed] = useKept<number[]>(keep, []);
-  let on: Set<number> = new Set(board.on);
-  for (const c of pressed) on = pressLamp(size, on, c);
-  // Pressing a switch twice changes nothing, so only the odd ones count.
-  const answer = on.size === 0 ? lampsToText(range(size ** 2).filter((c) => pressed.filter((x) => x === c).length % 2)) : '';
-  useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const known = parts.map((p) => p.text.split(' ')[0]);
-  return (
-    <>
-      <div className="lamps" style={{ '--n': size } as CSSProperties} role="group" aria-label="Lamps">
-        {range(size ** 2).map((c) => {
-          const name = cellName(c, size);
-          return <button key={c} type="button" className={`${on.has(c) ? 'on' : ''} ${known.includes(name) ? 'known' : ''}`} onClick={() => { feedback('tap'); setPressed([...pressed, c]); }} aria-label={`${name}, ${on.has(c) ? 'on' : 'off'}`}><span>{name}</span></button>;
-        })}
-      </div>
-      <div className="row apart"><p className="how"><strong>{on.size}</strong> still lit. {pressed.length} pressed</p>
-        <div className="row"><Button className="small" disabled={!pressed.length} onClick={() => setPressed(pressed.slice(0, -1))}>Undo</Button><Button className="small" disabled={!pressed.length} onClick={() => setPressed([])}>Reset</Button></div></div>
-    </>
-  );
-}
-
 /* ---------- Code breaker ---------- */
 
 function Breaker({ board, tries, canType, answer, onChange }: BoardProps<'breaker'> & { tries: Try[]; canType: boolean }) {
@@ -226,139 +172,314 @@ function Breaker({ board, tries, canType, answer, onChange }: BoardProps<'breake
   );
 }
 
-/* ---------- Echo chamber ---------- */
+/* ---------- What the grid boards share ---------- */
 
-const GAP_BEATS = 3;
+const S = 100;
+const xy = (c: number, size: number) => ({ x: (c % size) * S, y: Math.floor(c / size) * S });
+/** What this player holds, with the role it belongs to: usually their own, sometimes that of a teammate who is away. */
+const owned = <T,>(parts: PuzzleView['parts'], read: (d: number) => readonly [number, T]) => new Map(parts.flatMap((p) => p.intel.map((d) => { const [key, value] = read(d); return [key, { value, role: p.role }] as const; })));
+const pair = (d: number) => [Math.floor(d / 10), d % 10] as const;
 
-function Echo({ board, parts, keep, onChange }: BoardProps<'echo'>) {
-  const { beats, stepMs } = board;
-  const [row, setRow] = useKept<(number | null)[]>(keep, Array(beats).fill(null));
-  const [at, setAt] = useState(0);
-  const [beat, setBeat] = useState(-1);
-  const heard = useRef(parts);
-  useEffect(() => { heard.current = parts; }, [parts]);
-  useEffect(() => {
-    const started = performance.now();
-    const timer = setInterval(() => {
-      const b = Math.floor((performance.now() - started) / stepMs) % (beats + GAP_BEATS);
-      setBeat((old) => {
-        if (old !== b && heard.current.some((p) => p.intel.includes(b))) feedback('beat');
-        return b;
-      });
-    }, 40);
-    return () => clearInterval(timer);
-  }, [beats, stepMs]);
-  const answer = row.includes(null) ? '' : row.join('');
+/** A square floor that can be tapped, with its letters and numbers along the edge. */
+function Grid({ size, label, left = 30, top = 36, cell, onTap, onDrag, children }: {
+  size: number; label: string; left?: number; top?: number; onTap: (c: number) => void; onDrag?: (e: ReactPointerEvent) => void; children?: ReactNode;
+  cell: (c: number) => { className?: string; says?: string; fill?: string; draw?: ReactNode };
+}) {
+  return (
+    <svg viewBox={`${-left} ${-top} ${size * S + left + 6} ${size * S + top + 6}`} className="board-svg grid" role="group" aria-label={label} onPointerMove={onDrag}>
+      <Labels size={size} step={S} />
+      {range(size ** 2).map((c) => {
+        const { x, y } = xy(c, size);
+        const { className = '', says, fill, draw } = cell(c);
+        return (
+          <g key={c} data-cell={c} className={`sq ${className}`} transform={`translate(${x} ${y})`} {...tap(() => onTap(c))} aria-label={`${cellName(c, size)}${says ? `, ${says}` : ''}`}>
+            <rect x="2" y="2" width="96" height="96" rx="8" style={fill ? { fill } : undefined} />{draw}
+          </g>
+        );
+      })}
+      {children}
+    </svg>
+  );
+}
+
+/** Thick lines between squares that belong to different groups. */
+function Borders({ size, groups }: { size: number; groups: number[] }) {
+  const d = groups.map((g, c) => {
+    const { x, y } = xy(c, size);
+    return (c % size === size - 1 || groups[c + 1] !== g ? `M${x + S} ${y}v${S}` : '') + (c >= size * (size - 1) || groups[c + size] !== g ? `M${x} ${y + S}h${S}` : '') + (c % size === 0 ? `M${x} ${y}v${S}` : '') + (c < size ? `M${x} ${y}h${S}` : '');
+  }).join('');
+  return <path className="borders" d={d} pointerEvents="none" />;
+}
+
+function Switch<T extends string>({ value, options, onChange }: { value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  return <div className="switch" role="group" aria-label="What a tap does">{options.map(([id, name]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{name}</button>)}</div>;
+}
+
+function Keys({ keys, onKey, onWipe, label }: { keys: readonly string[]; onKey: (k: string) => void; onWipe: () => void; label: string }) {
+  return (
+    <div className={`keypad ${keys.length > 9 ? 'many' : ''}`} role="group" aria-label={label}>
+      {keys.map((k) => <button key={k} type="button" onClick={() => { feedback('tap'); onKey(k); }}>{k}</button>)}
+      <button type="button" className="wipe" onClick={() => { feedback('tap'); onWipe(); }} aria-label="Delete"><Icon name="back" size={24} /></button>
+    </div>
+  );
+}
+type Notes = Record<string, string>;
+const put = (notes: Notes, key: number, value: string): Notes => { const { [String(key)]: _, ...rest } = notes; return value ? { ...rest, [key]: value } : rest; };
+const digits = (from: number, to: number) => range(to - from + 1).map((i) => String(from + i));
+const ones = (cells: boolean[]) => cells.map(Number).join('');
+
+/* ---------- Vault sums ---------- */
+
+function Cages({ board, parts, keep, onChange }: BoardProps<'cages'>) {
+  const { size, cages } = board;
+  const [grid, setGrid] = useKept<Notes>(`${keep}.grid`, {});
+  const [notes, setNotes] = useKept<Notes>(`${keep}.notes`, {});
+  const [at, setAt] = useState<number | null>(null);
+  const [mode, setMode] = useState<'fill' | 'note'>('fill');
+  const mine = owned(parts, (d) => { const c = readCage(d); return [c.cage, `${c.total}${OPERATIONS[c.op]}`]; });
+  const answer = range(size ** 2).every((c) => grid[c]) ? range(size ** 2).map((c) => grid[c]).join('') : '';
   useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const sounding = parts.filter((p) => p.intel.includes(beat));
-  const fill = (v: number) => {
-    feedback('tap');
-    setRow(row.map((old, i) => (i === at ? v : old)));
-    setAt((at + 1) % beats);
-  };
+  const twice = (c: number) => grid[c] && range(size ** 2).some((o) => o !== c && grid[o] === grid[c] && (o % size === c % size || Math.floor(o / size) === Math.floor(c / size)));
+  const cage = at === null ? null : cages[at]!;
   return (
     <>
-      <div className="speaker">
-        {parts.map((p) => <span key={p.role} className={`pad role-${p.role} ${sounding.includes(p) ? 'hit' : ''}`}><Icon name={p.role} size={54} /></span>)}
-        <span className="beat-count" aria-hidden="true">{beat < beats && beat >= 0 ? beat + 1 : '·'}</span>
-      </div>
-      <div className="beat-lamps" aria-hidden="true">{range(beats).map((i) => <i key={i} className={i === beat ? 'now' : ''} />)}</div>
-      <div className="beat-slots" role="group" aria-label="Beats in order">
-        {row.map((v, i) => <button key={i} type="button" aria-pressed={i === at} className={v ? `role-${ROLES[v - 1]}` : v === 0 ? 'silent' : ''} onClick={() => setAt(i)} aria-label={`Beat ${i + 1}: ${v === null ? 'empty' : v ? ROLE_INFO[ROLES[v - 1]!].name : 'silent'}`}><small>{i + 1}</small>{v ? <Icon name={ROLES[v - 1]!} size={22} /> : v === 0 ? '–' : ''}</button>)}
-      </div>
-      <div className="beat-keys" role="group" aria-label="Whose beat is it?">
-        {ROLES.map((r, i) => <button key={r} type="button" className={`role-${r}`} onClick={() => fill(i + 1)} aria-label={ROLE_INFO[r].name}><Icon name={r} size={30} /><span>{ROLE_INFO[r].name.replace('The ', '')}</span></button>)}
-        <button type="button" className="silent" onClick={() => fill(0)}><b>–</b><span>Silent</span></button>
-      </div>
+      <Switch value={mode} onChange={setMode} options={[['fill', 'Fill numbers'], ['note', 'Note a total']]} />
+      <Grid size={size} label="Vault grid" onTap={(c) => { feedback('tap'); setAt(c); }} cell={(c) => {
+        const first = cages.indexOf(cages[c]!) === c;
+        const own = mine.get(cages[c]!);
+        const total = own?.value ?? notes[cages[c]!];
+        return {
+          className: `${mode === 'note' ? (cage === cages[c] ? 'picked' : '') : at === c ? 'picked' : ''} ${own ? `own role-${own.role}` : ''} ${twice(c) ? 'clash' : ''}`,
+          says: [grid[c] ?? 'empty', first && total].filter(Boolean).join(', '),
+          draw: <>{first && total && <text className="corner" x="9" y="30">{total}</text>}<text className="value" x="50" y="80" textAnchor="middle">{grid[c]}</text></>,
+        };
+      }}><Borders size={size} groups={cages} /></Grid>
+      {mode === 'fill'
+        ? <Keys label="Numbers" keys={digits(1, size)} onKey={(k) => at !== null && setGrid(put(grid, at, k))} onWipe={() => at !== null && setGrid(put(grid, at, ''))} />
+        : <Keys label="Total" keys={[...digits(0, 9), ...OPERATIONS]} onKey={(k) => cage !== null && !mine.has(cage) && setNotes(put(notes, cage, ((notes[cage] ?? '') + k).slice(0, 5)))} onWipe={() => cage !== null && setNotes(put(notes, cage, (notes[cage] ?? '').slice(0, -1)))} />}
+      <p className="how">{at === null ? 'Tap a square first.' : mode === 'fill' ? 'Yours are in colour. A number turns red when it repeats in its row or column.' : 'Type a teammate’s total for this block, such as 12×.'}</p>
     </>
   );
 }
 
-/* ---------- Camera run ---------- */
+/* ---------- Minefield ---------- */
 
-function Cameras({ board, parts, keep, onChange }: BoardProps<'cameras'>) {
-  const { size, from, to } = board;
-  const mine = new Map(parts.flatMap((p) => p.intel.map((c) => [c, p.role] as const)));
-  const [marks, setMarks] = useKept<number[]>(`${keep}.marks`, []);
-  const [path, setPath] = useKept<number[]>(`${keep}.path`, [from]);
-  const [mode, setMode] = useState<'mark' | 'route'>('mark');
-  const seen = (c: number) => mine.has(c) || marks.includes(c);
-  const clean = !path.some(seen);
-  const step = (a: number, b: number) => (b === a - size ? 0 : b === a + 1 && b % size ? 1 : b === a + size ? 2 : b === a - 1 && a % size ? 3 : -1);
-  const answer = path.at(-1) === to && clean ? path.slice(1).map((c, i) => MOVES[step(path[i]!, c)]).join('') : '';
+const MINE = <g className="mine"><circle cx="50" cy="52" r="24" /><path d="M50 16v14M50 74v14M14 52h14M72 52h14M25 27l10 10M65 67l10 10M75 27 65 37M35 67 25 77" /><circle className="shine" cx="42" cy="44" r="6" /></g>;
+
+function Mines({ board, parts, keep, onChange }: BoardProps<'mines'>) {
+  const { size, mines } = board;
+  const [marks, setMarks] = useKept<Notes>(`${keep}.marks`, {});
+  const [notes, setNotes] = useKept<Notes>(`${keep}.notes`, {});
+  const [at, setAt] = useState<number | null>(null);
+  const [mode, setMode] = useState<'mark' | 'note'>('mark');
+  const mine = owned(parts, pair);
+  const isMine = (c: number) => marks[c] === 'x' && !mine.has(c) && !notes[c];
+  const count = range(size ** 2).filter(isMine).length;
+  const answer = count === mines ? ones(range(size ** 2).map(isMine)) : '';
   useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const visit = (c: number, dragging: boolean) => {
-    const known = path.indexOf(c);
-    if (known >= 0) { if (known < path.length - 1) setPath(path.slice(0, known + 1)); else if (!dragging && path.length > 1) setPath(path.slice(0, -1)); return; }
-    if (seen(c) || step(path.at(-1)!, c) < 0) return;
-    feedback('tap');
-    setPath([...path, c]);
-  };
   const press = (c: number) => {
-    if (mode === 'route') { visit(c, false); return; }
-    if (mine.has(c) || c === from || c === to) return;
     feedback('tap');
-    setMarks(marks.includes(c) ? marks.filter((m) => m !== c) : [...marks, c]);
+    setAt(c);
+    if (mode === 'mark' && !mine.has(c) && !notes[c]) setMarks(put(marks, c, marks[c] === 'x' ? 'o' : marks[c] === 'o' ? '' : 'x'));
   };
-  const drag = (e: ReactPointerEvent) => {
-    if (mode !== 'route' || !e.buttons) return;
-    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cell]')?.getAttribute('data-cell');
-    if (cell && Number(cell) !== path.at(-1)) visit(Number(cell), true);
-  };
-  const S = 100;
-  const centre = (c: number) => `${(c % size + 0.5) * S},${(Math.floor(c / size) + 0.5) * S}`;
   return (
     <>
-      <div className="switch" role="group" aria-label="What a tap does">
-        <button type="button" aria-pressed={mode === 'mark'} onClick={() => setMode('mark')}>Mark cameras</button>
-        <button type="button" aria-pressed={mode === 'route'} onClick={() => setMode('route')}>Draw the way</button>
-      </div>
-      <svg viewBox={`-30 -36 ${size * S + 36} ${size * S + 42}`} className="board-svg" role="group" aria-label="Vault floor" onPointerMove={drag}>
-        <Labels size={size} step={S} />
-        {range(size ** 2).map((c) => {
-          const role = mine.get(c);
-          const watched = seen(c);
+      <Switch value={mode} onChange={setMode} options={[['mark', 'Mark mines'], ['note', 'Note a number']]} />
+      <Grid size={size} label="Minefield" onTap={press} cell={(c) => {
+        const own = mine.get(c);
+        const n = own?.value ?? (notes[c] ? Number(notes[c]) : undefined);
+        const over = n !== undefined && around(size, c).filter(isMine).length > n;
+        return {
+          className: `${own ? `own role-${own.role}` : n !== undefined ? 'noted' : isMine(c) ? 'mined' : ''} ${mode === 'note' && at === c ? 'picked' : ''} ${over ? 'clash' : ''}`,
+          says: n !== undefined ? String(n) : isMine(c) ? 'mine' : marks[c] === 'o' ? 'safe' : 'unknown',
+          draw: n !== undefined ? <text className="value" x="50" y="70" textAnchor="middle">{n}</text> : isMine(c) ? MINE : marks[c] === 'o' ? <circle className="safe-dot" cx="50" cy="50" r="10" /> : null,
+        };
+      }} />
+      {mode === 'note' && <Keys label="Numbers" keys={digits(0, 8)} onKey={(k) => at !== null && !mine.has(at) && setNotes(put(notes, at, k))} onWipe={() => at !== null && setNotes(put(notes, at, ''))} />}
+      <p className="how"><strong>{count}</strong> of {mines} mines marked. {mode === 'mark' ? 'Tap once for a mine, twice for safe.' : 'Tap a square, then the number a teammate reads out.'}</p>
+    </>
+  );
+}
+
+/* ---------- Blueprint ---------- */
+
+function Blueprint({ board, parts, keep, onChange }: BoardProps<'blueprint'>) {
+  const { size } = board;
+  const [ink, setInk] = useKept<Notes>(`${keep}.ink`, {});
+  const [notes, setNotes] = useKept<Notes>(`${keep}.notes`, {});
+  const [line, setLine] = useState<number | null>(null);
+  const roles = new Map(parts.flatMap((p) => [...readLines(p.intel).keys()].map((l) => [l, p.role] as const)));
+  const mine = readLines(parts.flatMap((p) => p.intel));
+  const filled = range(size ** 2).map((c) => ink[c] === 'x');
+  const code = (l: number) => mine.get(l) ?? notes[l] ?? '';
+  const fits = (l: number) => blocks(lineCells(l, size).map((c) => filled[c]!)) === code(l);
+  const known = range(size * 2).filter(code);
+  const answer = filled.includes(true) && known.every(fits) ? ones(filled) : '';
+  useEffect(() => { onChange(answer); }, [answer, onChange]);
+  const pick = (l: number) => { feedback('tap'); setLine(l === line ? null : l); };
+  return (
+    <>
+      <Grid size={size} label="Blueprint" left={190} top={200} onTap={(c) => { feedback('tap'); setInk(put(ink, c, ink[c] === 'x' ? 'o' : ink[c] === 'o' ? '' : 'x')); }} cell={(c) => ({
+        className: filled[c] ? 'inked' : line !== null && lineCells(line, size).includes(c) ? 'in-line' : '',
+        says: filled[c] ? 'filled' : ink[c] === 'o' ? 'gap' : 'empty',
+        draw: ink[c] === 'o' ? <path className="gap" d="m36 36 28 28M64 36 36 64" /> : null,
+      })}>
+        {range(size * 2).map((l) => {
+          const row = l < size;
+          const i = row ? l : l - size;
           return (
-            <g key={c} data-cell={c} className={`floor-cell ${watched ? 'watched' : ''} ${role ? `role-${role}` : ''} ${path.includes(c) ? 'on-path' : ''}`} transform={`translate(${(c % size) * S} ${Math.floor(c / size) * S})`} {...tap(() => press(c))} aria-label={`${cellName(c, size)}${watched ? ', watched' : ''}${path.includes(c) ? ', on your way' : ''}`}>
-              <rect x="3" y="3" width="94" height="94" rx="8" />
-              {watched && <path className="lens" d="M50 28c-20 0-32 14-37 22 5 8 17 22 37 22s32-14 37-22c-5-8-17-22-37-22Zm0 10a12 12 0 1 1 0 24 12 12 0 0 1 0-24Z" />}
-              {c === from && <path className="door" d="M30 84V20h40v64zM58 50h6v8h-6z" fillRule="evenodd" />}
-              {c === to && <path className="vault" d="M50 14 84 34v34L50 88 16 68V34zM50 36a15 15 0 1 0 0 30 15 15 0 0 0 0-30Z" fillRule="evenodd" />}
+            <g key={l} className={`line-code ${roles.has(l) ? `own role-${roles.get(l)}` : ''} ${line === l ? 'picked' : ''} ${code(l) && fits(l) ? 'fits' : ''}`} {...tap(() => pick(l))} aria-label={`${lineName(l, size)}: ${code(l) ? [...code(l)].join(' ') : 'unknown'}`}>
+              {row ? <rect x="-188" y={i * S + 6} width="152" height="88" rx="10" /> : <rect x={i * S + 6} y="-198" width="88" height="160" rx="10" />}
+              {row ? <text x="-112" y={i * S + 66} textAnchor="middle">{[...code(l)].join(' ') || '?'}</text>
+                : [...(code(l) || '?')].map((d, n, all) => <text key={n} x={i * S + 50} y={-42 - (all.length - 1 - n) * 38} textAnchor="middle">{d}</text>)}
             </g>
           );
         })}
-        <polyline className={`way ${clean ? '' : 'spotted'}`} points={path.map(centre).join(' ')} pointerEvents="none" />
-      </svg>
-      <p className="how">{mode === 'mark' ? 'Tap every square a teammate reads out.' : !clean ? 'Your way crosses a camera. Tap an earlier square to go back.' : path.at(-1) === to ? 'You reached the vault.' : 'Slide or tap from the door to the vault.'}</p>
+      </Grid>
+      {line !== null && !mine.has(line) && <Keys label={lineName(line, size)} keys={digits(1, size)} onKey={(k) => setNotes(put(notes, line, ((notes[line] ?? '') + k).slice(0, 4)))} onWipe={() => setNotes(put(notes, line, (notes[line] ?? '').slice(0, -1)))} />}
+      <p className="how">{line !== null && !mine.has(line) ? `Type the code for ${lineName(line, size).toLowerCase().replace(/[a-z]$/, (c) => c.toUpperCase())}.` : <><strong>{known.filter(fits).length}</strong> of {size * 2} lines fit. Tap a “?” to note a teammate’s line. Tap a square once to fill it, twice for a gap.</>}</p>
     </>
   );
 }
 
-/* ---------- The line-up ---------- */
+/* ---------- Guard posts ---------- */
 
-function Lineup({ board, keep, onChange }: BoardProps<'lineup'>) {
-  const { agents } = board;
-  const [order, setOrder] = useKept<(string | null)[]>(keep, agents.map(() => null));
-  const answer = order.includes(null) ? '' : order.map((n) => n![0]).join('');
+const AREA_FILLS = ['#3d6fd6', '#b8447f', '#2f8f6b', '#a8702a', '#6d4fc4', '#2b8ba8', '#8f3a3a', '#6f7f2c', '#5b6280'];
+const GUARD = <path className="guard" d="M50 14a15 15 0 0 1 15 15v3h6v7H29v-7h6v-3a15 15 0 0 1 15-15ZM36 42h28a14 14 0 0 1-28 0ZM22 86c0-18 12-26 28-26s28 8 28 26z" />;
+
+function Guards({ board, parts, keep, onChange }: BoardProps<'guards'>) {
+  const { size, areas } = board;
+  const [marks, setMarks] = useKept<Notes>(keep, {});
+  const mine = new Map(parts.flatMap((p) => p.intel.map((c) => [c, p.role] as const)));
+  const posts = range(size ** 2).filter((c) => marks[c] === 'x' && !mine.has(c));
+  const clashes = (c: number) => posts.some((o) => o !== c && (o % size === c % size || Math.floor(o / size) === Math.floor(c / size) || areas[o] === areas[c] || around(size, c).includes(o)));
+  const clean = !posts.some(clashes);
+  const answer = posts.length === size && clean ? posts.map((c) => (c % size) + 1).join('') : '';
   useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const [held, setHeld] = useState<string | null>(null);
-  const put = (place: number) => {
-    feedback('tap');
-    const before = order[place]!;
-    if (!held) { if (before) { setHeld(before); setOrder(order.map((n, i) => (i === place ? null : n))); } return; }
-    const old = order.indexOf(held);
-    setOrder(order.map((n, i) => (i === place ? held : i === old ? before : n)));
-    setHeld(old < 0 && before ? before : null);
-  };
   return (
     <>
-      <ol className="row-of-agents">
-        {order.map((n, i) => <li key={i}><button type="button" className={n ? 'filled' : ''} onClick={() => put(i)} aria-label={`Place ${i + 1}: ${n ?? 'empty'}`}>{n ? <Agent name={n} /> : <span className="spot" />}<small>{i + 1}</small></button></li>)}
-      </ol>
-      <div className="agent-pool" role="group" aria-label="Agents">
-        {agents.map((n) => <button key={n} type="button" aria-pressed={held === n} disabled={order.includes(n)} onClick={() => { feedback('tap'); setHeld(held === n ? null : n); }}><Agent name={n} /></button>)}
+      <Grid size={size} label="Guard plan" onTap={(c) => { if (mine.has(c)) return; feedback('tap'); setMarks(put(marks, c, marks[c] === 'o' ? 'x' : marks[c] === 'x' ? '' : 'o')); }} cell={(c) => {
+        const role = mine.get(c);
+        const post = posts.includes(c);
+        return {
+          fill: AREA_FILLS[areas[c]!], className: `area ${role ? `own role-${role}` : ''} ${post && clashes(c) ? 'clash' : ''}`,
+          says: role ? 'must stay empty' : post ? 'guard' : marks[c] === 'o' ? 'crossed out' : `area ${areas[c]! + 1}`,
+          draw: role || marks[c] === 'o' ? <path className="gap" d="m32 32 36 36M68 32 32 68" /> : post ? GUARD : null,
+        };
+      }}><Borders size={size} groups={areas} /></Grid>
+      <p className="how"><strong>{posts.length}</strong> of {size} guards posted. {clean ? 'Tap once to cross out a square, twice to post a guard.' : 'Two guards are in the same row, column or area, or they touch.'}</p>
+    </>
+  );
+}
+
+/* ---------- Cipher machine ---------- */
+
+const LETTERS = range(26).map((i) => String.fromCharCode(65 + i));
+
+function Rotor({ board, parts, keep, onChange }: BoardProps<'rotor'>) {
+  const { text } = board;
+  const n = text.length;
+  const [cells, setCells] = useKept<Notes>(keep, {});
+  const [at, setAt] = useState(0);
+  const row = (r: number) => range(n).map((i) => cells[r * n + i] ?? '');
+  const answer = row(3).every(Boolean) ? row(3).join('') : '';
+  useEffect(() => { onChange(answer); }, [answer, onChange]);
+  const owner = new Map(parts.map((p) => [Number(/^Step (\d)/.exec(p.text)?.[1]) - 1, p.role]));
+  const type = (k: string) => { feedback('tap'); setCells(put(cells, at, k)); setAt(Math.min(n * 4 - 1, at + 1)); };
+  return (
+    <>
+      <div className="rotor" style={{ '--n': n } as CSSProperties}>
+        <div className="rotor-row given"><b>In</b>{[...text].map((c, i) => <span key={i}><small>{i + 1}</small>{c}</span>)}</div>
+        {range(4).map((r) => (
+          <div key={r} className={`rotor-row ${owner.has(r) ? `own role-${owner.get(r)}` : ''} ${Math.floor(at / n) === r ? 'now' : ''}`} role="group" aria-label={`After step ${r + 1}`}>
+            <b>{r + 1}</b>
+            {row(r).map((c, i) => <button key={i} type="button" aria-pressed={at === r * n + i} onClick={() => setAt(r * n + i)} aria-label={`Step ${r + 1}, letter ${i + 1}: ${c || 'empty'}`}>{c}</button>)}
+          </div>
+        ))}
       </div>
-      <p className="how">{held ? `Now tap a place for ${held}.` : 'Tap an agent, then a place. Tap a placed agent to pick them up.'}</p>
+      <p className="how">Row {Math.floor(at / n) + 1} is the message after step {Math.floor(at / n) + 1}. The last row is your answer.</p>
+      <div className="alphabet" role="group" aria-label="Letters">
+        {LETTERS.map((c, i) => <button key={c} type="button" onClick={() => type(c)} aria-label={c}>{c}<small>{i + 1}</small></button>)}
+        <button type="button" className="wipe" aria-label="Delete" onClick={() => { feedback('tap'); const to = cells[at] ? at : Math.max(0, at - 1); setCells(put(cells, to, '')); setAt(to); }}><Icon name="back" size={22} /></button>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Logic gates ---------- */
+
+function Gates({ board, parts, keep, onChange }: BoardProps<'gates'>) {
+  const { switches, gates, rows, lamps } = board;
+  const [on, setOn] = useKept<Notes>(`${keep}.on`, {});
+  const [notes, setNotes] = useKept<Notes>(`${keep}.types`, {});
+  const mine = owned(parts, pair);
+  const types = new Map([...Object.entries(notes).map(([k, v]) => [Number(k), Number(v)] as const), ...readPairs(parts.flatMap((p) => p.intel))]);
+  const states = range(switches).map((i) => on[i] === '1');
+  const all = signals(board, types, states);
+  const lit = lamps.filter((l) => all[l]).length;
+  const answer = lit === lamps.length ? ones(states) : '';
+  useEffect(() => { onChange(answer); }, [answer, onChange]);
+  const W = Math.max(switches, ...rows) * 112;
+  const ROW = 178;
+  const spread = (i: number, count: number) => ((i + 0.5) * W) / count;
+  // Where each signal comes out: the switches along the top, then the gates row by row.
+  const spots: { x: number; y: number }[] = range(switches).map((i) => ({ x: spread(i, switches), y: 92 }));
+  rows.forEach((count, r) => range(count).forEach((i) => spots.push({ x: spread(i, count), y: 92 + (r + 1) * ROW })));
+  const state = (s: number) => (all[s] === null ? 'unsure' : all[s] ? 'on' : 'off');
+  const H = 92 + rows.length * ROW + 110;
+  return (
+    <>
+      <svg viewBox={`0 0 ${W} ${H}`} className="board-svg" role="group" aria-label="Switch panel">
+        {gates.map(([a, b], g) => [a, b].map((from, k) => {
+          const to = spots[switches + g]!;
+          const start = spots[from]!;
+          const x = to.x + (k ? 22 : -22);
+          const y = to.y - 78;
+          return <path key={`${g}.${k}`} className={`wire-line ${state(from)}`} d={`M${start.x} ${start.y}C${start.x} ${start.y + 60} ${x} ${y - 60} ${x} ${y}`} />;
+        }))}
+        {lamps.map((l, i) => { const p = spots[l]!; return <g key={l} className={`bulb ${state(l)}`}><path className={`wire-line ${state(l)}`} d={`M${p.x} ${p.y}v24`} /><circle cx={p.x} cy={p.y + 56} r="32" /><text x={p.x} y={p.y + 66} textAnchor="middle">{all[l] === null ? '?' : all[l] ? 'ON' : 'OFF'}</text><title>{`Lamp ${i + 1}`}</title></g>; })}
+        {range(switches).map((i) => { const p = spots[i]!; return (
+          <g key={i} className={`toggle ${state(i)}`} {...tap(() => { feedback('tap'); setOn(put(on, i, on[i] ? '' : '1')); })} aria-label={`Switch ${LETTERS[i]}, ${states[i] ? 'on' : 'off'}`}>
+            <rect className="touch" x={p.x - 54} y="0" width="108" height="100" /><rect x={p.x - 40} y="8" width="80" height="84" rx="16" /><rect className="knob" x={p.x - 28} y={states[i] ? 18 : 50} width="56" height="32" rx="9" /><text x={p.x} y={states[i] ? 82 : 42} textAnchor="middle">{LETTERS[i]}</text>
+          </g>
+        ); })}
+        {gates.map((_, g) => {
+          const p = spots[switches + g]!;
+          const own = mine.get(g);
+          const type = types.get(g);
+          return (
+            <g key={g} className={`gate ${own ? `own role-${own.role}` : type === undefined ? 'blank' : ''}`} {...(own ? {} : tap(() => { feedback('tap'); setNotes(put(notes, g, type === undefined ? '0' : type === GATES.length - 1 ? '' : String(type + 1))); }))} aria-label={`Gate ${g + 1}: ${type === undefined ? 'unknown' : GATES[type]}${own ? ', yours' : ''}`}>
+              <rect x={p.x - 52} y={p.y - 78} width="104" height="78" rx="14" />
+              <text className="nth" x={p.x} y={p.y - 50} textAnchor="middle">{g + 1}</text>
+              <text x={p.x} y={p.y - 14} textAnchor="middle">{type === undefined ? '?' : GATES[type]}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="how"><strong>{lit}</strong> of {lamps.length} lamps lit. Tap a gate marked “?” until it shows what a teammate reads out.</p>
+      <dl className="gate-key">{GATES.map((g, i) => <div key={g}><dt>{g}</dt><dd>{GATE_RULES[i]}</dd></div>)}</dl>
+    </>
+  );
+}
+
+/* ---------- Interrogation ---------- */
+
+function Liars({ board, keep, onChange }: BoardProps<'liars'>) {
+  const { suspects, liars } = board;
+  const [calls, setCalls] = useKept<Notes>(keep, {});
+  const count = suspects.filter((_, i) => calls[i] === 'x').length;
+  const answer = suspects.every((_, i) => calls[i]) && (liars === null || count === liars) ? ones(suspects.map((_, i) => calls[i] === 'x')) : '';
+  useEffect(() => { onChange(answer); }, [answer, onChange]);
+  return (
+    <>
+      <div className="suspects" role="group" aria-label="Suspects">
+        {suspects.map((name, i) => (
+          <button key={name} type="button" className={calls[i] === 'x' ? 'liar' : calls[i] === 'o' ? 'honest' : ''} onClick={() => { feedback('tap'); setCalls(put(calls, i, calls[i] === 'x' ? 'o' : calls[i] === 'o' ? '' : 'x')); }} aria-label={`${name}: ${calls[i] === 'x' ? 'liar' : calls[i] === 'o' ? 'honest' : 'undecided'}`}>
+            <Agent name={name} /><span>{calls[i] === 'x' ? 'Liar' : calls[i] === 'o' ? 'Honest' : '?'}</span>
+          </button>
+        ))}
+      </div>
+      <p className="how"><strong>{count}</strong> {liars === null ? 'called liars' : `of ${liars} liars found`}. Tap once for a liar, twice for honest.</p>
     </>
   );
 }
@@ -375,41 +496,53 @@ function Agent({ name }: { name: string }) {
   );
 }
 
-/* ---------- Broken display ---------- */
+/* ---------- Getaway route ---------- */
 
-const SEGMENTS = ['M22 8h56l-10 12H32z', 'M82 12v54L70 58V24z', 'M82 74v54l-12-12V82z', 'M22 132h56l-10-12H32z', 'M18 74v54l12-12V82z', 'M18 12v54l12-8V24z', 'M24 70l9-7h34l9 7-9 7H33z'];
-const NAMES_AT = [[50, 18], [76, 45], [76, 104], [50, 130], [24, 104], [24, 45], [50, 75]] as const;
-
-function Display({ board, parts, keep, onChange }: BoardProps<'display'>) {
-  const [notes, setNotes] = useKept<number[]>(keep, []);
-  const owner = new Map<number, Role>();
-  const mine = parts.flatMap((p) => p.intel.map((s) => { owner.set(s, p.role); return s; }));
-  const lit = (s: number) => (mine.filter((x) => x === s).length + Number(notes.includes(s))) % 2 === 1;
-  const digits = range(board.digits).map((d) => readDigit(new Set(range(7).filter((s) => lit(d * 7 + s)))));
-  const answer = digits.includes(null) ? '' : digits.join('');
+function Getaway({ board, parts, keep, onChange }: BoardProps<'getaway'>) {
+  const { size, from, to, budget } = board;
+  const [notes, setNotes] = useKept<Notes>(`${keep}.notes`, {});
+  const [path, setPath] = useKept<number[]>(`${keep}.path`, [from]);
+  const [at, setAt] = useState<number | null>(null);
+  const [mode, setMode] = useState<'note' | 'route'>('note');
+  const mine = owned(parts, pair);
+  const costs = new Map([...Object.entries(notes).map(([k, v]) => [Number(k), Number(v)] as const), ...readPairs(parts.flatMap((p) => p.intel))]);
+  const cost = routeCost(path, costs);
+  const unknown = path.slice(1).filter((c) => !costs.has(c)).length;
+  const step = (a: number, b: number) => (b === a - size ? 0 : b === a + 1 && b % size ? 1 : b === a + size ? 2 : b === a - 1 && a % size ? 3 : -1);
+  const arrived = path.at(-1) === to;
+  const answer = arrived && !unknown && cost <= budget ? path.slice(1).map((c, i) => MOVES[step(path[i]!, c)]).join('') : '';
   useEffect(() => { onChange(answer); }, [answer, onChange]);
-  const flip = (s: number) => { feedback('tap'); setNotes(notes.includes(s) ? notes.filter((x) => x !== s) : [...notes, s]); };
+  const visit = (c: number, dragging: boolean) => {
+    const known = path.indexOf(c);
+    if (known >= 0) { if (known < path.length - 1) setPath(path.slice(0, known + 1)); else if (!dragging && path.length > 1) setPath(path.slice(0, -1)); return; }
+    if (step(path.at(-1)!, c) < 0) return;
+    feedback('tap');
+    setPath([...path, c]);
+  };
+  const drag = (e: ReactPointerEvent) => {
+    if (mode !== 'route' || !e.buttons) return;
+    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cell]')?.getAttribute('data-cell');
+    if (cell && Number(cell) !== path.at(-1)) visit(Number(cell), true);
+  };
   return (
     <>
-      <div className="tubes" style={{ '--n': board.digits > 4 ? 3 : 2 } as CSSProperties}>
-        {range(board.digits).map((d) => (
-          <figure key={d} className={digits[d] === null ? '' : 'reads'}>
-            <svg viewBox="0 0 100 140" role="group" aria-label={`Digit ${d + 1}`}>
-              {SEGMENTS.map((path, s) => {
-                const id = d * 7 + s;
-                return (
-                  <g key={s} className={`segment ${lit(id) ? 'lit' : ''} ${owner.has(id) ? `own role-${owner.get(id)}` : ''}`} {...tap(() => flip(id))} aria-label={`${d + 1}${'ABCDEFG'[s]}, ${lit(id) ? 'on' : 'off'}${owner.has(id) ? ', yours' : ''}`}>
-                    <path className="touch" d={path} /><path d={path} /><text x={NAMES_AT[s]![0]} y={NAMES_AT[s]![1]} textAnchor="middle">{'ABCDEFG'[s]}</text>
-                  </g>
-                );
-              })}
-            </svg>
-            <figcaption>{d + 1}</figcaption>
-          </figure>
-        ))}
-      </div>
-      <p className="how">Yours are in colour. Tap the ones your teammates see: a tap turns a segment on or off.</p>
-      <p className="readout">{digits.map((d, i) => <span key={i}>{d ?? '?'}</span>)}</p>
+      <Switch value={mode} onChange={setMode} options={[['note', 'Note a toll'], ['route', 'Drive']]} />
+      <Grid size={size} label="City streets" onDrag={drag} onTap={(c) => { if (mode === 'route') visit(c, false); else { feedback('tap'); setAt(c); } }} cell={(c) => {
+        const own = mine.get(c);
+        const toll = costs.get(c);
+        return {
+          className: `street ${own ? `own role-${own.role}` : toll === undefined ? '' : 'noted'} ${mode === 'note' && at === c ? 'picked' : ''} ${path.includes(c) ? 'on-path' : ''}`,
+          says: [c === from ? 'start' : c === to ? 'exit' : '', toll === undefined ? '' : `toll ${toll}`, path.includes(c) ? 'on your way' : ''].filter(Boolean).join(', '),
+          draw: <>
+            {c === from && <path className="car" d="M20 62V48l12-20h36l12 20v14h-8a9 9 0 0 1-18 0h-8a9 9 0 0 1-18 0zM36 35l-7 13h18V35zm17 0v13h18l-7-13z" fillRule="evenodd" />}
+            {c === to && <text className="exit" x="50" y="26" textAnchor="middle">EXIT</text>}
+            {c !== from && <text className="value" x="50" y={c === to ? 78 : 70} textAnchor="middle">{toll ?? ''}</text>}
+          </>,
+        };
+      }}><polyline className="way" points={path.map((c) => { const p = xy(c, size); return `${p.x + S / 2},${p.y + S / 2}`; }).join(' ')} pointerEvents="none" /></Grid>
+      {mode === 'note' && <Keys label="Tolls" keys={digits(1, 9)} onKey={(k) => at !== null && at !== from && !mine.has(at) && setNotes(put(notes, at, k))} onWipe={() => at !== null && setNotes(put(notes, at, ''))} />}
+      <p className={`meter-line ${cost > budget ? 'over' : ''}`}><span>Tolls so far</span><strong>{cost}{unknown > 0 && ' + ?'}</strong><span>of {budget}</span></p>
+      <p className="how">{mode === 'note' ? 'Tap a square, then the toll a teammate reads out.' : arrived ? (unknown ? 'You do not know every toll on this way yet.' : cost > budget ? 'Too expensive. Tap an earlier square to go back.' : 'You made it out within the budget.') : 'Slide or tap from the car to the exit. Tap your way to go back.'}</p>
     </>
   );
 }

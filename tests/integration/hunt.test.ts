@@ -72,10 +72,11 @@ describe.each([['one server', false], ['two servers', true]])('the live location
     await host.command({ type: 'skipDeployment' });
     for (const [i, phone] of phones.entries()) await phone.send({ type: 'locate', on: true, position: { ...spot(300 + i * 20, 400), accuracyM: 8 } });
     const seesAll = (x: (r: PersonRow) => boolean) => [...maps.values()].every((m) => m.size === 8 && [...m.values()].every(x));
-    await until(() => seesAll((r) => r.place?.gps === true), 8_000);
+    await until(() => seesAll((r) => r.spot?.gps === true), 8_000);
     const [walker] = phones;
+    const before = maps.get(walker!)!.get(walker!.view.me.id)!.spot!.y;
     await walker!.send({ type: 'locate', on: true, position: { ...spot(700, 700), accuracyM: 8 } });
-    await until(() => [...maps.values()].every((m) => m.get(walker!.view.me.id)!.place!.y === 700), 8_000);
+    await until(() => [...maps.values()].every((m) => m.get(walker!.view.me.id)!.spot!.y !== before), 8_000);
   });
 
   it('lets in only the squad whose pass was scanned, then forgets every position', async () => {
@@ -89,8 +90,8 @@ describe.each([['one server', false], ['two servers', true]])('the live location
     await until(() => alpha.view.core?.stage === 'breach' && phones[3]!.view.core !== null);
     expect(bravo.view.core).toBeNull();
     await host.command({ type: 'end' });
-    await until(() => [...maps.values()].every((m) => [...m.values()].every((r) => r.place === null)), 8_000);
+    await until(() => [...maps.values()].every((m) => [...m.values()].every((r) => r.spot === null && r.qr === null)), 8_000);
     const [saved] = await db.query<{ state: unknown }>('SELECT state FROM shadows.matches', []);
-    expect(JSON.stringify(saved)).not.toMatch(/"floorId"|12\.79|80\.20/);
+    expect(JSON.stringify(saved)).not.toMatch(/"floorId"|"slack"|12\.79|80\.20/);
   });
 });

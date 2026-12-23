@@ -8,7 +8,7 @@ For the Game Master. Sign in at `/host` on a laptop, not a phone.
    closed areas. If you must use a gate, a car park or a bus bay, hang the poster on the walkway side and post a marshal there.
 2. **Campus.** Add buildings and floors, upload each floor plan, and draw zones. Mark spawn zones, the Core, no-combat zones and restricted zones. **Save to a file** keeps a copy with its plans, and **Open a file** brings one back. The file shows your building, so keep it private. After opening a file, print the posters again: station codes are not in it.
    Give each zone the closure at which it shuts. Place stations, with a QR number and a clue each. For live positions outdoors, see [the live location game](LOCATION_GAME.md). The page lists what is still missing.
-3. **Missions.** Give each station a mission or more. There are eight kinds of challenge at three levels, from intermediate to expert. The game
+3. **Missions.** Give each station one challenge or several. A squad gets them in the order listed, one at a time, with a cooldown. There are ten kinds at three levels: hard, expert and insane. The game
    makes a fresh one for every squad and every attempt, so squads at the same station cannot copy each other. Question missions are yours to write.
 4. **Print.** Print the station posters.
 5. **Walk the route** with four people and practice rules. Do the phone checks in [Testing](TESTING.md).

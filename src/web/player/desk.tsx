@@ -62,7 +62,7 @@ function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
   const where = new Map(campus.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones.map((z) => [z.id, `${b.name}, ${f.name}, ${z.name}`] as const))));
   const targets = stations
     .filter((s) => s.open && s.missions?.some((m) => !m.done))
-    .map((s) => ({ ...s, at: campus.stations.find((c) => c.id === s.id), points: s.missions!.reduce((n, m) => n + (m.done ? 0 : m.points), 0) }))
+    .map((s) => ({ ...s, at: s.spot ?? campus.stations.filter((c) => c.id === s.id).map((c) => ({ label: c.label, where: where.get(c.zoneId) ?? '' }))[0], points: s.missions!.reduce((n, m) => n + (m.done ? 0 : m.points), 0) }))
     .filter((s) => s.at)
     .sort((a, b) => Number(b.id === squad.marked) - Number(a.id === squad.marked) || b.points - a.points);
   return (
@@ -76,7 +76,7 @@ function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
       <ul className="targets">
         {targets.slice(0, 8).map((t) => (
           <li key={t.id}>
-            <span className="grow"><strong>{t.at!.label}</strong><span className="small soft">{where.get(t.at!.zoneId)}. {t.missions!.filter((m) => !m.done).length} open, up to {t.points} points</span></span>
+            <span className="grow"><strong>{t.at!.label}</strong><span className="small soft">{t.at!.where}. {t.missions!.filter((m) => !m.done).length} open, up to {t.points} points</span></span>
             <MarkButton view={view} stationId={t.id} />
           </li>
         ))}

@@ -8,7 +8,7 @@ const EARTH_M = 6_371_000;
 const MIN_SPREAD_M = 30;
 
 /** Metres east and south of an origin. South, because map positions grow downwards. */
-const offset = (p: LatLng, from: LatLng): Point => ({
+export const offset = (p: LatLng, from: LatLng): Point => ({
   x: (p.lng - from.lng) * RAD * Math.cos(from.lat * RAD) * EARTH_M,
   y: (from.lat - p.lat) * RAD * EARTH_M,
 });

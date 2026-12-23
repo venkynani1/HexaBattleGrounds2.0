@@ -25,11 +25,16 @@ export const GameConfigSchema = z
     zoneDamage: int(0, 50, 5),
     zoneEverySec: int(10, 300, 30),
     zoneGraceSec: int(0, 600, 60),
+    /** How far the safe circle reaches at the start, in metres, until the game knows where every station is. */
+    zoneRadiusM: int(60, 2000, 300),
     /** Time to gather at the Core and have passes scanned before the final challenge starts for everyone at once. */
     gatherSec: int(0, 900, 180),
 
     /** The Boss can shoot target badges with the camera. Off: health is lost only outside the zone and in failed challenges. */
     shooter: z.boolean().default(false),
+
+    /** A squad gets the challenges at a station one at a time, with this wait after each one, solved or failed. */
+    challengeCooldownSec: int(0, 1800, 180),
 
     /** Health lost by the whole squad when a challenge fails, and by the person who enters a wrong answer. */
     failDamage: int(0, 100, 20),
@@ -117,4 +122,5 @@ export const practiceConfig = (): GameConfig =>
     eventEverySec: 150,
     eventLengthSec: 90,
     gatherSec: 45,
+    challengeCooldownSec: 20,
   });

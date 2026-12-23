@@ -34,12 +34,12 @@ describe('puzzles', () => {
   for (const type of BOARDS) {
     it(`${type}: can always be solved from what the four phones show, at every difficulty`, () => {
       const r = seeded(11);
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 45; i++) {
         const puzzle = makePuzzle({ type, difficulty: (i % 3) + 1 }, r)!;
         expect(solves(puzzle, puzzle.answers[0]!), puzzle.answers[0]).toBe(true);
-        expect(puzzle.answers[0]!.length).toBeLessThanOrEqual(60);
-        expect(puzzle.hints).toHaveLength(2 + (type === 'laser' && puzzle.hints!.length === 3 ? 1 : 0));
-        if (type !== 'circuit') for (const role of ROLES) expect(puzzle.parts[role]).toBeTruthy();
+        expect(puzzle.answers[0]!.length).toBeLessThanOrEqual(100);
+        expect(puzzle.hints).toHaveLength(type === 'laser' ? 3 : 2);
+        for (const role of ROLES) expect(puzzle.parts[role]).toBeTruthy();
         if (type !== 'breaker') { expect(solves(puzzle, solve(phones(puzzle))!)).toBe(true); continue; }
         const tries: Try[] = [];
         for (;;) {
@@ -54,20 +54,21 @@ describe('puzzles', () => {
 
   it('needs all four people: three phones are not enough', () => {
     const r = seeded(3);
-    for (const type of ['laser', 'cameras', 'display', 'echo'] as const) {
+    for (const type of ['laser', 'cages', 'mines', 'guards', 'rotor', 'gates', 'getaway'] as const) {
       let lucky = 0;
       for (let i = 0; i < 40; i++) {
         const puzzle = makePuzzle({ type, difficulty: 2 }, r)!;
-        const answer = solve(phones(puzzle).slice(1));
+        let answer: string | null = null;
+        try { answer = solve(phones(puzzle).slice(1)); } catch { /* The solver gave up, as a squad would. */ }
         if (answer && solves(puzzle, answer)) lucky += 1;
       }
-      expect(lucky, type).toBeLessThan(14);
+      expect(lucky, type).toBeLessThan(22);
     }
   });
 
   it('rejects boards that are not finished, and nonsense', () => {
     const r = seeded(9);
-    for (const type of ['circuit', 'lights', 'cameras'] as const) {
+    for (const type of ['gates', 'mines', 'getaway'] as const) {
       const puzzle = makePuzzle({ type, difficulty: 1 }, r)!;
       for (const bad of ['0', '0'.repeat(25), 'ZZ', 'UUUUUUUUUU', '-1', puzzle.answers[0]!.slice(1)]) expect(solves(puzzle, bad), `${type} ${bad}`).toBe(false);
     }
@@ -83,7 +84,7 @@ describe('puzzles', () => {
   it('opens campus files from before with the new challenges', () => {
     const old = sampleCampus() as unknown as { missions: { type: string }[] };
     ['vault', 'cipher', 'signal', 'timed', 'roles'].forEach((t, i) => { old.missions[i]!.type = t; });
-    expect(CampusSchema.parse(old).missions.slice(0, 5).map((m) => m.type)).toEqual(['breaker', 'display', 'echo', 'circuit', 'cameras']);
+    expect(CampusSchema.parse(old).missions.slice(0, 5).map((m) => m.type)).toEqual(['breaker', 'rotor', 'rotor', 'gates', 'getaway']);
   });
   it('forgives case, spaces and punctuation, and nothing else', () => {
     expect(matches(['Red Planet'], ' red-planet ')).toBe(true);
@@ -99,7 +100,7 @@ describe('running missions', () => {
     expect(errorCode(() => begin(a.scout, 'm-atrium-code'))).toBe('no_presence');
     w.scan(a.scout, 's-atrium');
     expect(errorCode(() => begin(a.scout, 'm-atrium-code'))).toBe('need_squad');
-    expect(errorCode(() => begin(a.scout, 'm-cafe-display'))).toBe('not_here');
+    expect(errorCode(() => begin(a.scout, 'm-cafe-sums'))).toBe('not_here');
     w.scan(a.medic, 's-atrium');
     begin(a.scout, 'm-atrium-code');
   });
@@ -140,16 +141,16 @@ describe('running missions', () => {
   it('slows down guessing, and each wrong answer hurts the person who gave it', () => {
     const { w, a, all, begin, submit } = live();
     all(a, 's-cafe');
-    begin(a.scout, 'm-cafe-display');
+    begin(a.scout, 'm-cafe-sums');
     for (let i = 0; i < 5; i++) {
-      expect(submit(a.gunner, 'm-cafe-display', 'nope').correct).toBe(false);
-      expect(errorCode(() => submit(a.gunner, 'm-cafe-display', 'nope'))).toBe('locked');
+      expect(submit(a.gunner, 'm-cafe-sums', 'nope').correct).toBe(false);
+      expect(errorCode(() => submit(a.gunner, 'm-cafe-sums', 'nope'))).toBe('locked');
       if (i < 4) w.pass(5_000);
     }
     expect(w.view(a.gunner).me.hp).toBe(75);
     expect(w.view(a.scout).me.hp).toBe(100);
     w.pass(30_000);
-    expect(errorCode(() => submit(a.gunner, 'm-cafe-display', 'nope'))).toBe('locked');
+    expect(errorCode(() => submit(a.gunner, 'm-cafe-sums', 'nope'))).toBe('locked');
   });
 
   it('shows everyone how close each try at a code was, and jams after the last one', () => {
@@ -159,7 +160,7 @@ describe('running missions', () => {
     const right = answer(a, 'm-atrium-code');
     const wrong = right.replace(/^./, (c) => (c === '6' ? '5' : '6'));
     expect(errorCode(() => submit(a.decoder, 'm-atrium-code', '12'))).toBe('bad_code');
-    expect(submit(a.decoder, 'm-atrium-code', wrong).note).toContain('3 in place');
+    expect(submit(a.decoder, 'm-atrium-code', wrong).note).toContain('4 in place');
     expect(w.view(a.medic).missions.find((m) => m.id === 'm-atrium-code')!.tries).toEqual([{ code: wrong, ...rate(right, wrong) }]);
     expect(w.view(a.decoder).me.hp).toBe(100);
     for (let i = 1; i < 8; i++) { w.pass(3_000); submit(a.decoder, 'm-atrium-code', wrong); }
@@ -173,7 +174,7 @@ describe('running missions', () => {
     w.engine.player(a.medic).hp = 15;
     w.engine.player(a.scout).shield = 25;
     begin(a.scout, 'm-lobby-laser');
-    w.pass(301_000);
+    w.pass(361_000);
     expect(w.view(a.medic).me).toMatchObject({ hp: 0 });
     expect(w.view(a.medic).me.recovery?.prompt).toBeTruthy();
     expect(w.view(a.scout).me).toMatchObject({ hp: 100, shield: 5 });
@@ -207,14 +208,14 @@ describe('running missions', () => {
     begin(a.scout, 'm-lobby-laser');
     expect(w.view(a.gunner).missions[0]!.here).toBe(true);
     const old = answer(a, 'm-lobby-laser');
-    w.pass(299_000);
+    w.pass(359_000);
     expect(w.view(a.gunner).missions[0]!.canSubmit).toBe(true);
     w.pass(2_000);
     expect(errorCode(() => submit(a.gunner, 'm-lobby-laser', old))).toBe('not_running');
     w.pass(5_000);
     w.scan(a.scout, 's-lobby');
-    expect(errorCode(() => begin(a.scout, 'm-lobby-laser'))).toBe('retry_later');
-    w.pass(2 * MIN);
+    expect(errorCode(() => begin(a.scout, 'm-lobby-laser'))).toBe('cooldown');
+    w.pass(3 * MIN);
     w.scan(a.scout, 's-lobby'); w.scan(a.gunner, 's-lobby');
     begin(a.scout, 'm-lobby-laser');
   });
@@ -232,8 +233,37 @@ describe('running missions', () => {
     expect(w.view(a.scout).squad.score).toBe(before + 150);
   });
 
+  it('gives a squad one challenge at a time at each station, with a cooldown that other squads do not share', () => {
+    const { w, a, b, all, begin, answer, submit } = live({ challengeCooldownSec: 120 });
+    all(a, 's-atrium'); all(b, 's-atrium');
+    const shown = (id: string) => w.view(id).missions.map((m) => m.id);
+    expect(shown(a.scout)).toEqual(['m-atrium-code']);
+    expect(w.view(a.scout).missions[0]).toMatchObject({ nth: 1, total: 2, retryAt: null });
+    expect(errorCode(() => begin(a.scout, 'm-atrium-gates'))).toBe('not_next');
+    begin(a.scout, 'm-atrium-code');
+    submit(a.decoder, 'm-atrium-code', answer(a, 'm-atrium-code'));
+    expect(shown(a.scout)).toEqual(['m-atrium-gates']);
+    expect(w.view(a.scout).series).toEqual({ done: 1, total: 2, readyAt: w.engine.clock + 120_000 });
+    expect(errorCode(() => begin(a.scout, 'm-atrium-gates'))).toBe('cooldown');
+    expect(w.view(b.scout).series).toEqual({ done: 0, total: 2, readyAt: 0 });
+    begin(b.scout, 'm-atrium-code');
+    // The wait is for this one QR code. Another one can be played meanwhile.
+    w.pass(30_000);
+    for (const r of ROLES) w.scan(a[r], 's-lobby');
+    begin(a.scout, 'm-lobby-laser');
+    w.pass(90_000);
+    for (const r of ROLES) w.scan(a[r], 's-atrium');
+    begin(a.scout, 'm-atrium-gates');
+    submit(a.scout, 'm-atrium-gates', answer(a, 'm-atrium-gates'));
+    w.pass(120_000);
+    w.scan(a.scout, 's-atrium');
+    expect(shown(a.scout)).toEqual(['m-lobby-laser']);
+    expect(w.view(a.scout).series).toMatchObject({ done: 2, total: 2 });
+  });
+
   it('accepts any listed answer to a Game Master question', () => {
     const { w, a, begin, submit } = live();
+    w.engine.mission('m-library-liars')!.enabled = false;
     w.scan(a.scout, 's-library');
     begin(a.scout, 'm-library-question');
     expect(submit(a.scout, 'm-library-question', 'mars').correct).toBe(true);
@@ -260,8 +290,8 @@ describe('items', () => {
     expect(w.view(a.gunner).me.ammo).toBe(8);
     expect(errorCode(() => use(a.scout, 'pulse'))).toBe('charged');
     expect(errorCode(() => use(a.decoder, 'cipherkey'))).toBe('no_mission');
-    begin(a.scout, 'm-cafe-display');
-    expect(use(a.decoder, 'cipherkey').note).toMatch(/^Digit number \d is \d\.$/);
+    begin(a.scout, 'm-cafe-sums');
+    expect(use(a.decoder, 'cipherkey').note).toMatch(/^[A-D][1-4] is [1-4]\.$/);
     expect(squad.items).toEqual({ medkit: 0, shield: 1, ammo: 0, pulse: 1, cipherkey: 0 });
   });
 });

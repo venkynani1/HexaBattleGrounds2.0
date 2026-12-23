@@ -95,15 +95,19 @@ export interface Player {
   badScans: number;
   scanLockedUntil: number;
   stats: PlayerStats;
-  /* The live location game. Only the latest place is held, never coordinates, and it is wiped when the match ends. */
+  /* The live location game. Only the latest place is held, and it is wiped when the match ends. */
   sharing?: boolean;
   excused?: boolean;
   place?: Place | null;
+  spot?: Spot | null;
   zoneHitAt?: number | null;
 }
 
 /** `slack` is how far off it may be, in map units. */
 export interface Place { floorId: string; zoneId: string | null; x: number; y: number; at: number; gps: boolean; slack: number }
+
+/** Metres east and south of the match's origin. `slack` is how far off it may be. */
+export interface Spot { x: number; y: number; at: number; gps: boolean; slack: number }
 
 export interface Timeline {
   liveAt: number;
@@ -136,6 +140,9 @@ export interface MatchState {
   captures: number;
   /** When the final challenge opened, in the live location game. */
   challengeAt?: number | null;
+  /** What the radar measures from, and where scans have shown the stations to be. Both are wiped at the end. */
+  origin?: { lat: number; lng: number } | null;
+  learned?: Record<string, { x: number; y: number; n: number }>;
   knockoutLog: Record<string, number>;
   hazards: { id: string; at: number; playerId: string; player: string; station: string | null; message: string; cleared: boolean }[];
 }

@@ -11,6 +11,7 @@ import { RoleFigure } from '../ui/role-art.tsx';
 import { Badge } from './badge.tsx';
 import { CampusMap } from './campus-map.tsx';
 import { LocationGate, RivalList } from './hunt.tsx';
+import { LocationMap } from './location-map.tsx';
 import { currentPosition } from './location.ts';
 import { Missions } from './missions.tsx';
 import { Scanner } from '../ui/scanner.tsx';
@@ -58,7 +59,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
       <Alerts view={view} />
       {tab === 'map' ? (
         <main className="battlefield">
-          <CampusMap view={view} campus={campus} />
+          {match.config.hunt ? <LocationMap view={view} /> : <CampusMap view={view} campus={campus} />}
           {view.me.mustShare && !view.me.sharing && <div className="gate-cover"><LocationGate view={view} /></div>}
         </main>
       ) : (
@@ -66,7 +67,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
           {view.me.mustShare && <LocationGate view={view} />}
           {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} />}
           {tab === 'squad' && <SquadTab view={view} campus={campus} />}
-          {tab === 'scores' && <div className="stack loose"><h2>Leaderboard</h2><Board mine={squad.id} />{match.config.hunt && <RivalList view={view} campus={campus} />}</div>}
+          {tab === 'scores' && <div className="stack loose"><h2>Leaderboard</h2><Board mine={squad.id} />{match.config.hunt && <RivalList view={view} />}</div>}
         </main>
       )}
       <div className="dock">
@@ -161,7 +162,7 @@ function Alerts({ view }: { view: PlayerView }) {
   return (
     <div className="alerts">
       {me.zoneHitAt !== null && <p className="alert-line zone-line" role="alert"><Icon name="warning" size={26} /><span><strong>Outside the zone</strong> −{match.config.zoneDamage} HP in <Countdown to={me.zoneHitAt} />. Walk to an open zone and scan there.</span></p>}
-      {match.nextRing?.warned && <p className="alert-line ring-line"><Icon name="warning" size={20} />Zone shrinks in <Countdown to={match.nextRing.at} /></p>}
+      {match.nextRing?.warned && <p className="alert-line ring-line"><Icon name="warning" size={20} />Zone shrinks in <Countdown to={match.nextRing.at} />{view.closing.length > 0 && <> QR {view.closing.join(', ')} will close.</>}</p>}
       {squad.order && now < squad.order.at + ORDER_SHOWN_MS && <p className="alert-line order-line"><Icon name="gunner" size={20} />{squad.order.by}: {squad.order.text}</p>}
       {events.filter((e) => e.kind !== 'broadcast').map((e) => <p key={e.id} className="alert-line event-line"><strong>{WORLD_EVENT_INFO[e.kind].name}</strong> {e.text} <Countdown to={e.until} /></p>)}
     </div>

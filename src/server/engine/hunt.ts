@@ -1,12 +1,13 @@
 import { centroid, pointInPolygon } from '../../shared/campus.ts';
 import type { Checkpoint, Floor, Point, Zone } from '../../shared/campus.ts';
-import type { CircleView, PersonRow, PlaceView, Position } from '../../shared/protocol.ts';
+import type { CircleView, PlaceView, Position } from '../../shared/protocol.ts';
 import { fallDown, wound } from './combat.ts';
 import type { Engine } from './engine.ts';
 import { PASS_PREFIX, readableCode, stripPrefix } from './ids.ts';
 import { openChallenge } from './operations.ts';
+import { outsideCircle, track } from './radar.ts';
 import { must } from './state.ts';
-import type { Place, Player, Squad } from './state.ts';
+import type { Player, Squad } from './state.ts';
 
 /* The live location game: positions, hidden QR codes and their clues, the pass, and the price of being outside. */
 
@@ -22,6 +23,7 @@ export function locate(e: Engine, p: Player, on: boolean, position?: Position): 
   p.sharing = on;
   // Outside a match, nobody's position is taken.
   if (!on || !position || !e.state.config.hunt || (e.state.status !== 'deploy' && !e.playing)) return {};
+  track(e, p, position);
   const old = p.place;
   for (const { floor, fit } of e.fits) {
     const at = fit.place(position);
@@ -40,34 +42,8 @@ export function placeAtStation(e: Engine, p: Player, station: Checkpoint): void 
   p.place = { floorId: floor.id, zoneId: station.zoneId, ...station.position, at: e.clock, gps: false, slack: 0 };
 }
 
-const show = (place: Place): PlaceView => ({ floorId: place.floorId, x: place.x, y: place.y, at: Math.round(place.at / 1000) * 1000, gps: place.gps });
-
-/** For the player's own squad and the Game Master. */
-export const exactPlace = (p: Player): PlaceView | null => (p.place ? show(p.place) : null);
-
-/** A spot inside the zone that belongs to this player, so that several people there do not cover each other. */
-function spread(e: Engine, zone: Zone, playerId: string): Point {
-  const c = centroid(zone.polygon);
-  const reach = Math.min(...zone.polygon.map((v) => Math.hypot(v.x - c.x, v.y - c.y))) * 0.5;
-  const turn = ([...playerId].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 3600, 7) / 1800) * Math.PI;
-  const p = { x: Math.round(c.x + (Math.cos(turn) * reach) / e.floorOf(zone.id).aspect), y: Math.round(c.y + Math.sin(turn) * reach) };
-  return pointInPolygon(p, zone.polygon) ? p : { x: Math.round(c.x), y: Math.round(c.y) };
-}
-
-/** Everyone's position as rivals may see it. A scan gives away the zone, but never the spot where the QR code hangs. */
-export function people(e: Engine): PersonRow[] {
-  const s = e.state;
-  if (!s.config.hunt) return [];
-  return Object.values(s.players).map((p) => {
-    const squad = s.squads[p.squadId]!;
-    const { place } = p;
-    const zone = place && !place.gps && place.zoneId ? e.findZone(place.zoneId) : undefined;
-    return {
-      id: p.id, name: p.name, squadId: squad.id, squad: squad.number ?? 0, down: p.hp <= 0,
-      place: place ? { ...show(place), ...(zone ? spread(e, zone, p.id) : {}) } : null,
-    };
-  });
-}
+/** For the Game Master, whose map has the floors on it. */
+export const exactPlace = (p: Player): PlaceView | null => (p.place ? { floorId: p.place.floorId, x: p.place.x, y: p.place.y, at: Math.round(p.place.at / 1000) * 1000, gps: p.place.gps } : null);
 
 /* ---------- The zone ---------- */
 
@@ -98,6 +74,10 @@ export function circleView(e: Engine): CircleView | null {
 
 export function isOutside(e: Engine, p: Player): boolean {
   const { place } = p;
+  // Someone checked in at an open station is always safe, whatever their phone thinks.
+  if (e.presence(p)) return false;
+  const seen = outsideCircle(e, p);
+  if (seen !== null) return seen;
   if (!place) return false;
   const zone = place.zoneId ? e.findZone(place.zoneId) : undefined;
   if (zone) return !e.zoneOpen(zone);

@@ -6,14 +6,14 @@ Checked on 22 and 23 December 2026, on one Linux machine.
 
 | Check | Result |
 | --- | --- |
-| Rules, puzzles, scoring, views, permissions, server and database | 150 tests pass. The server tests also pass on PostgreSQL 16. |
+| Rules, puzzles, scoring, views, permissions, server and database | 155 tests pass. The server tests also pass on PostgreSQL 16. |
 | Two servers sharing one match: roles, squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
-| Browser: four phones play all eight kinds of challenge with real taps | Passes in Chromium |
+| Browser: four phones play all ten kinds of challenge with real taps | Passes in Chromium |
 | Browser: one host and eight phones play a whole match, with the camera shooter switched on | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
 | Browser: the live location game with six phones: location refused and excused, rivals moving, a clue, a pass scanned by the host's camera, a final for one squad | Passes in Chromium with made-up positions |
 | Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
-| 35 squads (140 simulated players) for a minute, over two servers sharing PostgreSQL, 45 stations | 7,180 actions, 99% answered within 118 ms, no drops or failed saves, all 140 on every phone's map, about 30 MB per phone and hour |
-| The same, each phone reconnecting every 30 seconds | 7,618 actions, 99% answered within 162 ms, 280 reconnections. 5 actions were cut off by a reconnection. The app repeats those by itself; the simulated players do not. |
+| 40 squads (160 simulated players) for a minute, over two servers sharing PostgreSQL, 45 stations with 5 challenges each | 9,729 actions, 99% answered within 114 ms, no drops or failed saves, all 160 on every phone's map, about 32 MB per phone and hour |
+| Version 1.4.0 with 35 squads, each phone reconnecting every 30 seconds | 7,618 actions, 99% answered within 162 ms, 280 reconnections. 5 actions were cut off by a reconnection. The app repeats those by itself; the simulated players do not. |
 | Server killed and restarted | A finished match was intact. A separate test resumes a running match after a normal stop. |
 
 The simulated players ran on the same machine as the server. This says the server is fast enough. It says nothing about Wi-Fi.
@@ -23,7 +23,7 @@ The simulated players ran on the same machine as the server. This says the serve
 - Real Android phones and iPhones, their cameras, and Safari.
 - Real positions: how exact phones are around your buildings, and the zone and map with people walking.
 - Taking the squad selfie with a real phone camera, and what LinkedIn does with the shared post and pictures.
-- More than 140 players, and more than 8 on the live server.
+- More than 160 players, and more than 8 on the live server.
 - Poster scanning distance, in real light and while people move.
 - Campus Wi-Fi or mobile data, and movement between access points.
 - A full match on the live server, and the Docker image.

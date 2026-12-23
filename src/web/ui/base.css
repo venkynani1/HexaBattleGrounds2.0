@@ -136,5 +136,6 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 
 .safe-circle .outside { fill: rgb(170 40 255 / 0.42); } .safe-circle .edge { fill: none; stroke: #fff; stroke-width: 7; filter: drop-shadow(0 0 10px var(--zone)); } .safe-circle .next { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 14 12; opacity: 0.6; } .safe-circle .next.soon { stroke: var(--alert); stroke-width: 5; opacity: 1; }
 .person { transition: transform 0.8s ease-out; } .person .dot { fill: var(--info); stroke: #1a1249; stroke-width: 2.5; } .person.me .dot { fill: #fff; } .person.rival .dot { fill: var(--bad); }
-.person.rival text { fill: #ffc2cd; } .person.old { opacity: 0.55; } .person.down .dot { fill: #8279bd; }
+.radar .person text { paint-order: stroke; stroke: #130c36; stroke-width: 4px; stroke-linejoin: round; fill: #fff; font-weight: 700; } .radar .safe-circle .outside { fill: rgb(150 40 230 / 0.26); } .radar .person.mate .dot, .radar .person.me .dot { fill: var(--role, var(--info)); } .radar .person.me .dot { stroke: #fff; stroke-width: 4; }
+.person.rival text, .radar .person.rival text { fill: #ffc2cd; } .person.old { opacity: 0.55; } .person.down .dot { fill: #8279bd; }
 .person .ping { fill: none; stroke: #fff; stroke-width: 3; animation: ping 1.8s ease-out infinite; }

@@ -16,7 +16,7 @@ it('gives saved missions of the retired types a new challenge and leaves questio
   for (const [i, type] of old.entries()) {
     await db.query(`INSERT INTO shadows.missions VALUES ($1, 's-one', $2, $3, 'Old brief', $4, 2, 90, 1, true, '', '["Mars"]', '["s-one","s-two"]', $5)`, [`m-${type}`, type, `Title ${type}`, 100 + i, i]);
   }
-  await run(files.find((x) => x.startsWith('005'))!);
+  for (const f of files.filter((x) => x >= '005')) await run(f);
   const { rows } = await db.query<{ type: string; title: string; points: number; brief: string; time_limit_sec: number }>('SELECT * FROM shadows.missions ORDER BY sort');
   expect(rows.map((r) => [r.title, r.points])).toEqual(old.map((t, i) => [`Title ${t}`, 100 + i]));
   const changed = rows.slice(0, 6);

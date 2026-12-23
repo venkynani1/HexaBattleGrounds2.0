@@ -151,11 +151,11 @@ test('two squads play a whole match by the classic rules, from sign-up to result
   await test.step('a squad cracks a safe by sharing facts', async () => {
     await owls.scout.waitForTimeout(5_100);
     for (const role of ROLES) await scan(owls[role], 's-atrium');
-    await owls.scout.locator('.mission', { hasText: 'The front desk safe' }).getByRole('button', { name: 'Start mission' }).click();
+    await owls.scout.locator('.mission', { hasText: 'The front desk safe' }).getByRole('button', { name: 'Start challenge' }).click();
     const crew = ROLES.map((r) => owls[r]);
     for (const page of crew) await expect(page.locator('.mission.active .arena')).toBeVisible();
     await shot(owls.decoder, 'phone-mission');
-    await crack(owls.decoder, owls.decoder.locator('.mission.active'), crew, (v) => v.missions.find((x) => x.id === 'm-atrium-code')!, owls.decoder.locator('.mission.done', { hasText: 'The front desk safe' }));
+    await crack(owls.decoder, owls.decoder.locator('.mission.active'), crew, (v) => v.missions.find((x) => x.id === 'm-atrium-code')!, owls.decoder.getByText('1 of 2 solved here'));
     await expect(owls.gunner.getByText('“The front desk safe” complete').first()).toBeVisible();
   });
 

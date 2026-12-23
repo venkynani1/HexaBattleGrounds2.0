@@ -2,33 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Zone } from '../../shared/campus.ts';
 import type { CampusView, PlayerView } from '../../shared/protocol.ts';
 import { formatTime, useMatchNow } from '../lib/clock.ts';
-import { Countdown, Meter, Sheet } from '../ui/common.tsx';
-import { Icon } from '../ui/icons.tsx';
+import { Sheet } from '../ui/common.tsx';
 import { FloorMap } from '../ui/map.tsx';
 import type { MapStation } from '../ui/map.tsx';
-import { People, ZoneCircle } from '../ui/people.tsx';
-import type { MapPerson } from '../ui/people.tsx';
-import { RoleFigure } from '../ui/role-art.tsx';
 import { MarkButton } from './desk.tsx';
-import { ClueList } from './hunt.tsx';
+import { Mates, Signs } from './map-hud.tsx';
 import { MapStage } from './map-stage.tsx';
 import { useStore } from './store.ts';
 
+/** The floor plan with every station on it. For classic rules only: the live location game has location-map.tsx. */
 export function CampusMap({ view, campus }: { view: PlayerView; campus: CampusView }) {
-  const { me, match, squad, pulse, drops } = view;
+  const { me, match, squad, pulse } = view;
   const token = useStore((s) => s.token) ?? undefined;
-  const people = useStore((s) => s.people);
   const now = useMatchNow();
-  const { hunt } = match.config;
   const zoneFloor = useMemo(() => new Map(campus.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones.map((z) => [z.id, { floor: f, building: b, zone: z }] as const)))), [campus]);
   const floorOf = (stationId: string | null | undefined) => zoneFloor.get(campus.stations.find((s) => s.id === stationId)?.zoneId ?? '')?.floor.id;
 
   const [floorId, setFloorId] = useState(() => floorOf(me.presence?.stationId ?? squad.spawnId) ?? campus.buildings[0]?.floors[0]?.id ?? '');
   const [picked, setPicked] = useState<string | null>(null);
-  const [focus, setFocus] = useState<{ x: number; y: number } | null>(null);
   // Follow the player to a new floor when they check in there.
-  const myPlace = squad.members.find((m) => m.id === me.id)?.place ?? null;
-  const here = hunt ? myPlace?.floorId : floorOf(me.presence?.stationId);
+  const here = floorOf(me.presence?.stationId);
   useEffect(() => { if (here) setFloorId(here); }, [here]);
 
   const building = campus.buildings.find((b) => b.floors.some((f) => f.id === floorId)) ?? campus.buildings[0];
@@ -58,88 +51,40 @@ export function CampusMap({ view, campus }: { view: PlayerView; campus: CampusVi
   const stations: MapStation[] = campus.stations.filter((s) => zoneFloor.get(s.zoneId)?.floor.id === floor.id).map((s) => {
     const state = states.get(s.id);
     return {
-      id: s.id, label: hunt ? `QR ${state?.spot?.number}` : s.label, position: s.position, open: state?.open ?? false, visited: state?.visited, drop: state?.drop,
+      id: s.id, label: s.label, position: s.position, open: state?.open ?? false, visited: state?.visited, drop: state?.drop,
       kind: me.presence?.stationId === s.id ? 'here' : spawning && squad.spawnId === s.id ? 'spawn' : s.core && match.status === 'finale' ? 'core' : 'plain',
       note: me.presence?.stationId === s.id ? 'you are here' : state?.open ? (state.visited ? 'visited' : '') : 'closed',
     };
   });
-  const markers: MapPerson[] = !hunt ? [] : [
-    ...squad.members.flatMap((m) => (m.place ? [{ id: m.id, label: m.id === me.id ? 'You' : m.name, kind: m.id === me.id ? 'me' as const : 'mate' as const, role: m.role, down: m.hp <= 0, place: m.place }] : [])),
-    ...Object.values(people).flatMap((p) => (p.squadId !== squad.id && p.place ? [{ id: p.id, label: `S${p.squad}`, kind: 'rival' as const, down: p.down, place: p.place }] : [])),
-  ];
-  const rivalsOn = (floorIds: string[]) => markers.filter((p) => p.kind === 'rival' && floorIds.includes(p.place.floorId)).length;
-  const spawn = campus.stations.find((s) => s.id === squad.spawnId);
   const place = (stationId: string) => {
     const z = zoneFloor.get(campus.stations.find((s) => s.id === stationId)?.zoneId ?? '');
     return z ? `${z.building.name}, ${z.floor.name}` : '';
   };
-  const deployed = squad.members.find((m) => m.id === me.id)?.deployed;
   const chosen = picked ? campus.stations.find((s) => s.id === picked) : undefined;
   const chosenState = picked ? states.get(picked) : undefined;
 
   const show = (stationId: string) => { const f = floorOf(stationId); if (f) { setFloorId(f); setPicked(stationId); } };
-  const myMarker = markers.find((p) => p.kind === 'me' && p.place.floorId === floor.id);
-  const mates = squad.members.filter((m) => m.id !== me.id);
   return (
     <>
-      <MapStage aspect={floor.aspect} floorId={floor.id} focus={focus}>
-        {(zoom) => (
-          <FloorMap floor={floor} token={token} zoneClass={zoneClass} zoneNote={zoneNote} stations={stations} onStation={setPicked} zoom={zoom}>
-            {hunt && <><ZoneCircle floor={floor} circle={view.circle} soon={soonAt !== null} /><People floor={floor} people={markers} now={now} zoom={zoom} /></>}
-          </FloorMap>
-        )}
+      <MapStage aspect={floor.aspect} floorId={floor.id} focus={null}>
+        {(zoom) => <FloorMap floor={floor} token={token} zoneClass={zoneClass} zoneNote={zoneNote} stations={stations} onStation={setPicked} zoom={zoom} />}
       </MapStage>
 
       <div className="map-hud">
         <div className="map-sides">
-          <ul className="mates" aria-label="Your squad">
-            {mates.map((m) => (
-              <li key={m.id} className={`role-${m.role} ${m.hp <= 0 ? 'down' : ''} ${m.online ? '' : 'off'}`}>
-                <span className="face-crop"><RoleFigure role={m.role} /></span>
-                <span className="grow"><b>{m.name}</b><Meter value={m.hp} max={match.config.maxHp} label={`${m.name}’s health`} tone={m.shield > 0 ? 'shielded' : m.hp <= 25 ? 'low' : m.hp <= 50 ? 'mid' : ''} /></span>
-              </li>
-            ))}
-          </ul>
+          <Mates view={view} />
           <div className="rail">
             <div className="plates" role="group" aria-label="Building">
-              {campus.buildings.map((b) => {
-                const near = rivalsOn(b.floors.map((f) => f.id));
-                return <button type="button" key={b.id} aria-label={near > 0 ? `${b.name}, ${near} rivals` : b.name} aria-pressed={b.id === building.id} onClick={() => setFloorId(b.floors[0]!.id)}><span>{b.name}</span><b>{b.code}</b>{near > 0 && <i className="rival-count">{near}</i>}</button>;
-              })}
+              {campus.buildings.map((b) => <button type="button" key={b.id} aria-label={b.name} aria-pressed={b.id === building.id} onClick={() => setFloorId(b.floors[0]!.id)}><span>{b.name}</span><b>{b.code}</b></button>)}
             </div>
             {building.floors.length > 1 && (
               <div className="levels" role="group" aria-label="Floor">
-                {building.floors.map((f) => <button type="button" key={f.id} aria-pressed={f.id === floor.id} onClick={() => setFloorId(f.id)} aria-label={rivalsOn([f.id]) > 0 ? `${f.name}, ${rivalsOn([f.id])} rivals` : f.name}>{f.name.replace(/^Floor /, '').replace('-', '−')}{rivalsOn([f.id]) > 0 && <i className="rival-count">{rivalsOn([f.id])}</i>}</button>)}
+                {building.floors.map((f) => <button type="button" key={f.id} aria-pressed={f.id === floor.id} onClick={() => setFloorId(f.id)} aria-label={f.name}>{f.name.replace(/^Floor /, '').replace('-', '−')}</button>)}
               </div>
             )}
-            {myMarker && <button type="button" className="find-me" onClick={() => setFocus({ x: myMarker.place.x, y: myMarker.place.y })} aria-label="Go to my position"><Icon name="locate" size={24} /></button>}
           </div>
         </div>
-
-        <div className="map-feet">
-          {view.signals !== null && view.signals > 0 && <p className="chip rival">{view.signals} rival{view.signals === 1 ? ' is' : 's are'} checked in here</p>}
-          {campus.sample && <p className="chip">Sample campus. Not a real place.</p>}
-          {spawning && spawn && (
-            <section className="sign">
-              <Icon name={deployed ? 'check' : 'map'} size={34} />
-              <div><p>{deployed ? 'You are in position' : 'Walk to your spawn, your first circle'}</p><h2>{spawn.label}</h2><p>{place(spawn.id)}</p></div>
-            </section>
-          )}
-          {squad.marked && !spawning && !states.has(squad.marked) && squad.clues.filter((c) => c.stationId === squad.marked).map((c) => (
-            <p key={c.stationId} className="sign mark-sign role-scout"><Icon name="scout" size={30} /><span><strong>Target: QR {c.number}</strong><span className="small">{c.where}. {c.text}</span></span></p>
-          ))}
-          {squad.marked && !spawning && states.get(squad.marked)?.open && (
-            <button type="button" className="sign mark-sign role-scout" onClick={() => show(squad.marked!)}>
-              <Icon name="scout" size={30} /><span><strong>Target: {campus.stations.find((s) => s.id === squad.marked)?.label}</strong><span className="small">{place(squad.marked)}</span></span>
-            </button>
-          )}
-          {drops.filter((d) => !d.claimed).map((d) => (
-            <button type="button" key={d.id} className="sign drop-sign" onClick={() => show(d.stationId)}>
-              <Icon name="drop" size={30} /><span><strong>Supply drop: {d.label}</strong><span className="small">{place(d.stationId) && `${place(d.stationId)}. `}{d.left} left, gone in <Countdown to={d.until} /></span></span>
-            </button>
-          ))}
-          {hunt && !spawning && <ClueList view={view} />}
-        </div>
+        <Signs view={view} onShow={show} find={(id) => { const s = campus.stations.find((x) => x.id === id); return s && { label: s.label, place: place(id) }; }} />
       </div>
 
       {chosen && (

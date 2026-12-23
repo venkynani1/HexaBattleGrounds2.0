@@ -9,7 +9,6 @@ import { makePuzzle, normalise, solves } from './puzzles.ts';
 import { must } from './state.ts';
 import type { Player, Puzzle, Squad, SquadMission } from './state.ts';
 
-const RETRY_AFTER_FAILURE_MS = 120_000;
 const TRY_GAP_MS = 3_000;
 
 /** Slows down guessing: a short wait after each wrong answer, and a full minute after every fifth. */
@@ -17,6 +16,19 @@ export const lockAfter = (attempts: number): number => (attempts % 5 === 0 ? 60_
 
 /** The time limit a squad gets. */
 export const limitOf = (def: MissionDef): number => def.timeLimitSec || MISSION_INFO[def.type].limitSec;
+
+/** The challenges at one station as one squad sees them: a fixed order, one at a time, with a wait in between. */
+export function seriesAt(e: Engine, squad: Squad, stationId: string): { defs: MissionDef[]; next: MissionDef | undefined; done: number; readyAt: number } {
+  const defs = e.content.campus.missions.filter((m) => m.enabled && m.checkpointId === stationId);
+  const of = (d: MissionDef) => squad.missions[d.id];
+  return {
+    defs,
+    // A courier route is walked while the squad does other things, so it does not hold up the rest.
+    next: defs.find((d) => of(d)?.status !== 'done' && !(d.type === 'relay' && of(d)?.status === 'active')),
+    done: defs.filter((d) => of(d)?.status === 'done').length,
+    readyAt: Math.max(0, ...defs.map((d) => of(d)?.retryAt ?? 0)),
+  };
+}
 
 export function start(e: Engine, p: Player, squad: Squad, missionId: string): unknown {
   e.requireActive(p);
@@ -27,7 +39,9 @@ export function start(e: Engine, p: Player, squad: Squad, missionId: string): un
   must(here.station.id === def.checkpointId, 'not_here', `This mission starts at ${e.station(def.checkpointId).label}`);
   const previous = squad.missions[def.id];
   must(!previous || previous.status === 'failed', 'already', previous?.status === 'done' ? 'Your squad has finished this mission' : 'This mission is already running');
-  must((previous?.retryAt ?? 0) <= e.clock, 'retry_later', 'Wait a little before trying this mission again');
+  const series = seriesAt(e, squad, here.station.id);
+  must(series.next?.id === def.id, 'not_next', `Finish “${series.next?.title}” first`);
+  must(series.readyAt <= e.clock, 'cooldown', 'This QR code is cooling down for your squad. Come back in a little while');
   const present = e.present(squad.id, here.station.id).length;
   const needed = e.minPresent(squad.id, def.minPresent);
   must(present >= needed, 'need_squad', `${needed} squad members must check in here. ${present} so far`);
@@ -93,6 +107,7 @@ function complete(e: Engine, squad: Squad, def: MissionDef, m: SquadMission, p: 
   const doubled = e.state.events.some((ev) => ev.kind === 'double_points' && ev.until > e.clock);
   const points = def.points * (doubled ? 2 : 1);
   m.status = 'done';
+  m.retryAt = e.clock + e.state.config.challengeCooldownSec * 1000;
   m.puzzle = null;
   m.deadline = null;
   e.score(squad, points);
@@ -112,8 +127,8 @@ function fail(e: Engine, squad: Squad, id: string, m: SquadMission, how: string)
   m.status = 'failed';
   m.puzzle = null;
   m.deadline = null;
-  m.retryAt = e.clock + RETRY_AFTER_FAILURE_MS;
-  e.emit({ squadId: squad.id }, 'mission.failed', `${how} “${e.mission(id)?.title ?? 'a mission'}”. You can try a new one in two minutes`, 'bad');
+  m.retryAt = e.clock + e.state.config.challengeCooldownSec * 1000;
+  e.emit({ squadId: squad.id }, 'mission.failed', `${how} “${e.mission(id)?.title ?? 'a mission'}”. You get a new one after the cooldown`, 'bad');
   for (const member of e.members(squad.id)) penalise(e, member, e.state.config.failDamage);
 }
 

@@ -26,24 +26,25 @@ export function ZoneCircle({ floor, circle, soon }: { floor: Floor; circle: Circ
   );
 }
 
-export function People({ floor, people, now, zoom = 1 }: { floor: Floor; people: MapPerson[]; now: number; zoom?: number }) {
-  const unit = Math.max(1000 * floor.aspect, 700) / 28 / zoom;
-  const order = { rival: 0, mate: 1, me: 2 };
-  const here = people.filter((p) => p.place.floorId === floor.id).sort((a, b) => order[a.kind] - order[b.kind]);
+/** Someone on a map, in the units of its drawing. */
+export interface Marker { id: string; label: string; kind: 'me' | 'mate' | 'rival'; role?: string; down: boolean; x: number; y: number; at: number }
+
+const ORDER = { rival: 0, mate: 1, me: 2 };
+export function Markers({ markers, now, unit }: { markers: Marker[]; now: number; unit: number }) {
   // People at the same QR code share its exact spot, so they stand around it.
   const crowd = new Map<string, number>();
   return (
     <g pointerEvents="none">
-      {here.map((p) => {
-        const age = now - p.place.at;
-        const spot = `${p.place.x} ${p.place.y}`;
+      {markers.toSorted((a, b) => ORDER[a.kind] - ORDER[b.kind]).map((p) => {
+        const age = now - p.at;
+        const spot = `${p.x} ${p.y}`;
         const nth = crowd.get(spot) ?? 0;
         crowd.set(spot, nth + 1);
         const turn = nth * 2.1 - Math.PI / 2;
         const aside = nth && p.kind !== 'me' ? unit * 2.2 : 0;
         return (
           <g key={p.id} className={`person ${p.kind} ${p.role ? `role-${p.role}` : ''} ${p.down ? 'down' : ''} ${age > OLD_MS ? 'old' : ''}`}
-            style={{ transform: `translate(${p.place.x * floor.aspect + Math.cos(turn) * aside}px, ${p.place.y + Math.sin(turn) * aside}px) scale(${unit / 20})` }} role="img" aria-label={`${p.label}, ${ageText(age)}`}>
+            style={{ transform: `translate(${p.x + Math.cos(turn) * aside}px, ${p.y + Math.sin(turn) * aside}px) scale(${unit / 20})` }} role="img" aria-label={`${p.label}, ${ageText(age)}`}>
             {p.kind === 'me' && <circle className="ping" r="13" />}
             {p.kind === 'rival' ? <path className="dot" d="M0 9-11-10h22z" /> : <circle className="dot" r={p.kind === 'me' ? 11 : 9} />}
             <text y="25" fontSize="14" textAnchor="middle">{p.label}{p.kind !== 'me' && age >= 15_000 && ` ${ageText(age).replace(' ago', '').replace(' min', 'm').replace(' s', 's')}`}</text>
@@ -52,4 +53,9 @@ export function People({ floor, people, now, zoom = 1 }: { floor: Floor; people:
       })}
     </g>
   );
+}
+
+export function People({ floor, people, now }: { floor: Floor; people: MapPerson[]; now: number }) {
+  const here = people.filter((p) => p.place.floorId === floor.id);
+  return <Markers markers={here.map(({ place, ...p }) => ({ ...p, x: place.x * floor.aspect, y: place.y, at: place.at }))} now={now} unit={Math.max(1000 * floor.aspect, 700) / 28} />;
 }

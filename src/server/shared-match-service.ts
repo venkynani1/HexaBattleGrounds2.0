@@ -6,7 +6,7 @@ import type { Ack, HostCommand, JoinInput, Notice, PlayerCommand } from '../shar
 import type { Queryable } from './db/db.ts';
 import { hashToken } from './db/repo.ts';
 import { createMatch, Engine } from './engine/engine.ts';
-import { people } from './engine/hunt.ts';
+import { people } from './engine/radar.ts';
 import { newSecret } from './engine/ids.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';

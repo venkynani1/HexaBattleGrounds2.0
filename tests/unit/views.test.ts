@@ -5,13 +5,15 @@ import { World } from '../helpers.ts';
 
 /** Everything a phone receives, searched for everything it must not know. */
 it('never sends a secret to a phone', () => {
-  const w = new World();
+  const w = new World({ minTravelSec: 0 });
   const a = w.squad('Alpha');
   const b = w.squad('Bravo');
   w.startLive();
   for (const s of [a, b]) for (const r of ROLES) w.scan(s[r], 's-atrium');
   w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-code' });
-  w.do(a.scout, { type: 'mission.start', missionId: 'm-atrium-grid' });
+  for (const r of ROLES) w.scan(a[r], 's-lobby');
+  w.do(a.scout, { type: 'mission.start', missionId: 'm-lobby-laser' });
+  for (const r of ROLES) w.scan(a[r], 's-atrium');
   w.host({ type: 'triggerEvent', kind: 'broadcast' });
   w.engine.player(a.medic).hp = 25;
   w.shoot(b.gunner, a.medic);
@@ -26,7 +28,8 @@ it('never sends a secret to a phone', () => {
     b.scout,
     // In quotes, because four bare digits could be part of any clock.
     `"${missions['m-atrium-code']!.puzzle!.answers[0]!}"`,
-    missions['m-atrium-grid']!.puzzle!.answers[0]!,
+    `"${missions['m-lobby-laser']!.puzzle!.answers[0]!}"`,
+    ...missions['m-lobby-laser']!.puzzle!.hints!,
     ...missions['m-atrium-code']!.puzzle!.hints!,
     '"hints"',
     'answers',

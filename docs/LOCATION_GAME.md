@@ -6,11 +6,14 @@ On by default. Switch it off under **Rules, How it plays** for the classic rules
 
 1. **Lobby.** Every player turns on location before they can get ready. You can excuse someone under **Squads**.
 2. **Spawn.** Each squad gets its own spawn station, as far as there are enough. That is its first circle, and it scans there.
-3. **Search.** The map shows zones and every rival, but no QR codes until the squad finds them. The Stalker's pulse gives a clue to the nearest one.
-4. **Pass.** One finished mission makes a QR code count as solved. Seven solved codes earn the pass.
-5. **The zone shrinks.** Closures are announced five minutes ahead. A player outside has one minute, then loses 5 HP every 30 seconds until they scan in
+3. **Search.** The map shows people and the safe circle, and nothing else: no buildings, no floors, no QR codes. The Stalker's pulse gives a clue to
+   the nearest code.
+4. **Solve.** A QR code gives each squad its challenges one at a time, easiest first, with a cooldown after each one (three minutes, under **Rules**).
+   The cooldown belongs to that squad and that code, so the squad can wait or go and find another. Other squads are not held up.
+5. **Pass.** One solved challenge makes a QR code count. Seven different codes earn the pass. The rest are extra points.
+6. **The zone shrinks.** Closures are announced five minutes ahead, with the numbers of the QR codes that will close. A player outside has one minute, then loses 5 HP every 30 seconds until they scan in
    an open zone, or their phone shows them back inside outdoors.
-6. **Final.** When only the Core is open, squads bring their pass. You scan it under **Control**. The final challenge starts at the same moment for
+7. **Final.** When only the Core is open, squads bring their pass. You scan it under **Control**. The final challenge starts at the same moment for
    every squad you let in: when you press the button, or by itself after three minutes. Earned passes that are not scanned yet hold it back once.
    If nobody earned a pass, you can give one.
 
@@ -18,17 +21,21 @@ All these numbers are under **Rules**.
 
 ## Where positions come from
 
-| Where | Source | What rivals see |
-| --- | --- | --- |
-| Outdoors | The phone's own location, about every 8 seconds while the player moves | The spot, usually right to within 5 to 20 metres |
-| Indoors | The last QR scan. Phones cannot tell floors or rooms apart. | The zone of that scan, never the spot where the QR code hangs |
+| Phone | What everyone sees |
+| --- | --- |
+| Gives a position good to 75 metres | That spot. Outdoors it is usually right to within 5 to 20 metres, indoors often only to 30 to 60. |
+| Gives none, but has scanned a QR code whose place is known | A spot beside that QR code |
+| Gives none, and the QR code's place is not known yet | No marker. The map lists the player as “at QR 12”. |
 
 A marker shows how old its position is and fades after two minutes. **Phones only share while the game is open on the screen.** That is a limit of web
 pages, and the game keeps the screen awake for it.
 
-Outdoor positions need to know how the map lies on the ground. Stand at two or more outdoor stations, at least 30 metres apart, open each under
-**Campus** and press **Use where I am standing**. Clicking the empty floor shows how large the map comes out and how well the stations agree. Until
-then only scans move people on that map.
+**Set the middle of the circle before the match.** Stand at the Shadow Core with your phone, open its station under **Campus** and press
+**Use where I am standing**. Until then players see each other but no circle. Doing the same at the other stations makes the circle exact. The game also
+learns a station's place during a match, from every scan by a phone with a good position. While some places are unknown, the circle is an estimate that
+starts at 300 metres, and only the closed QR codes decide who loses health, never the drawn edge.
+
+The Game Master's own map does show floors and zones. Two located stations on an outdoor floor put live positions on it.
 
 ## Setting up the QR codes
 
@@ -38,6 +45,5 @@ them in zones that close late. Tell squads the places are hidden, not locked awa
 ## Privacy
 
 - Ask your company before you make location a condition of playing.
-- The server turns each position into a map position and throws the coordinates away. It keeps only the latest one per player, and wipes it when the
-  match ends. The match record does keep which QR codes were scanned.
+- The server keeps one reference point and each player's latest distance from it, and wipes both when the match ends. No track is kept. The match record does keep which QR codes were scanned.
 - The server cannot prove that a phone tells the truth about its location. Scans stay the main proof.

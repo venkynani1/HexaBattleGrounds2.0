@@ -60,30 +60,31 @@ export const ITEM_INFO: Record<ItemKind, { name: string; use: string; targeted: 
   cipherkey: { name: 'Cipher key', use: 'Reveals one hint for an open mission, for free.', targeted: false, role: 'decoder' },
 };
 
-export const MISSION_TYPES = ['laser', 'circuit', 'lights', 'breaker', 'echo', 'cameras', 'lineup', 'display', 'relay', 'question'] as const;
+export const MISSION_TYPES = ['cages', 'mines', 'blueprint', 'guards', 'rotor', 'gates', 'liars', 'getaway', 'laser', 'breaker', 'relay', 'question'] as const;
 export type MissionType = (typeof MISSION_TYPES)[number];
 
-/** Who a mission is for: one person at a time, or the squad with everyone holding a part. */
-export type MissionStyle = 'solo' | 'squad';
-export const MISSION_STYLE: Record<MissionStyle, string> = { solo: 'First one to finish', squad: 'Whole squad' };
-
 /** `limitSec` is the time a squad gets unless the Game Master sets another. 0 is no limit. */
-export const MISSION_INFO: Record<MissionType, { name: string; style: MissionStyle; limitSec: number; blurb: string }> = {
-  laser: { name: 'Laser vault', style: 'squad', limitSec: 300, blurb: 'Each of you sees some of the mirrors. Work out where the beams come out.' },
-  circuit: { name: 'Power grid', style: 'solo', limitSec: 180, blurb: 'Turn the tiles until the whole grid has power.' },
-  lights: { name: 'Blackout', style: 'solo', limitSec: 240, blurb: 'Every switch flips its neighbours too. Turn all the lamps off.' },
-  breaker: { name: 'Code breaker', style: 'squad', limitSec: 300, blurb: 'A few tries, a lock that says how close you were, and one fact each.' },
-  echo: { name: 'Echo chamber', style: 'squad', limitSec: 240, blurb: 'One rhythm, split over four phones. Put it back together.' },
-  cameras: { name: 'Camera run', style: 'squad', limitSec: 300, blurb: 'Four cameras, one each. Find the way that none of them sees.' },
-  lineup: { name: 'The line-up', style: 'squad', limitSec: 300, blurb: 'Four witnesses. Put the agents in the right order.' },
-  display: { name: 'Broken display', style: 'squad', limitSec: 240, blurb: 'Each of you sees part of the code. Rebuild it.' },
-  relay: { name: 'Courier route', style: 'solo', limitSec: 0, blurb: 'Check in at a series of stations, in order.' },
-  question: { name: 'Local knowledge', style: 'solo', limitSec: 0, blurb: 'A question written by the Game Master.' },
+export const MISSION_INFO: Record<MissionType, { name: string; limitSec: number; blurb: string }> = {
+  cages: { name: 'Vault sums', limitSec: 420, blurb: 'A grid of numbers with secret totals. Each of you knows some of them.' },
+  mines: { name: 'Minefield', limitSec: 420, blurb: 'Each of you sees some of the numbers. Together they prove where every mine is.' },
+  blueprint: { name: 'Blueprint', limitSec: 480, blurb: 'Rebuild a hidden drawing from the row and column codes you each hold.' },
+  guards: { name: 'Guard posts', limitSec: 420, blurb: 'One guard per row, column and area, and no two may touch. Your reports rule out the rest.' },
+  rotor: { name: 'Cipher machine', limitSec: 420, blurb: 'Four steps turn nonsense back into a word. You each hold one step.' },
+  gates: { name: 'Logic gates', limitSec: 420, blurb: 'Only one setting of the switches lights every lamp. You each know some of the gates.' },
+  liars: { name: 'Interrogation', limitSec: 420, blurb: 'Some suspects always lie. Put your statements together and find them all.' },
+  getaway: { name: 'Getaway route', limitSec: 420, blurb: 'Find the one cheap way out of the city. You each know some of the tolls.' },
+  laser: { name: 'Laser vault', limitSec: 360, blurb: 'Each of you sees some of the mirrors. Work out where the beams come out.' },
+  breaker: { name: 'Code breaker', limitSec: 420, blurb: 'A few tries, a lock that says how close you were, and one fact each.' },
+  relay: { name: 'Courier route', limitSec: 0, blurb: 'Check in at a series of stations, in order.' },
+  question: { name: 'Local knowledge', limitSec: 0, blurb: 'A question written by the Game Master.' },
 };
-export const LEVELS = ['Intermediate', 'Hard', 'Expert'] as const;
+export const LEVELS = ['Hard', 'Expert', 'Insane'] as const;
 
-/** Campus files from before the new challenges. Each retired type opens as the new one closest to it. */
-export const RETIRED_TYPES: Record<string, MissionType> = { vault: 'breaker', cipher: 'display', signal: 'echo', timed: 'circuit', roles: 'cameras' };
+/** Campus files from before. Each retired type opens as the challenge closest to it. */
+export const RETIRED_TYPES: Record<string, MissionType> = {
+  vault: 'breaker', cipher: 'rotor', signal: 'rotor', timed: 'gates', roles: 'getaway',
+  circuit: 'gates', lights: 'mines', echo: 'rotor', cameras: 'getaway', lineup: 'liars', display: 'cages',
+};
 
 export const WORLD_EVENTS = ['double_points', 'blackout', 'field_hospital', 'broadcast', 'supply_drop'] as const;
 export type WorldEventKind = (typeof WORLD_EVENTS)[number];

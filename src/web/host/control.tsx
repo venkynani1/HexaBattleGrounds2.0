@@ -51,6 +51,7 @@ function Lobby({ view }: { view: HostView }) {
         <p className="match-code">{match.code}</p>
         <p className="small soft">Players scan the code or open {joinUrl}</p>
         <p><strong>{players.length}</strong> players in <strong>{squads.length}</strong> squads. {players.filter((p) => p.ready).length} ready, {players.filter((p) => p.online).length} online{config.hunt && `, ${players.filter((p) => p.sharing).length} sharing location`}.</p>
+        {match.config.hunt && !view.centred && <p className="small warn">The players’ map has no safe circle yet. Stand at the Shadow Core with your phone, open its station under Campus, and press “Use where I am standing”.</p>}
         {problems.length > 0 && <ul className="problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="row wrap">
           <ConfirmButton kind="main" label="Start deployment" title="Start the match?" confirm="Start" disabled={problems.length > 0} onConfirm={() => command({ type: 'start' })}>

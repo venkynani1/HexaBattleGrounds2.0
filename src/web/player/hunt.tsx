@@ -1,4 +1,4 @@
-import type { CampusView, PlayerView } from '../../shared/protocol.ts';
+import type { PlayerView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
 import { Button, Countdown, Meter, Qr } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -14,7 +14,7 @@ export function LocationGate({ view }: { view: PlayerView }) {
   return (
     <section className="location-gate">
       <h3>{me.mustShare ? 'Turn on location to play' : 'Share your location?'}</h3>
-      <p>During the match, every player and the Game Master see you on the map: outdoors from your phone, indoors from your last scan.</p>
+      <p>During the match, every player and the Game Master see you on the map: your phone’s position, or your last scan when it has none.</p>
       <p className="small">It starts and stops with the match. Only your latest spot is kept, and it is wiped at the end.</p>
       <Button kind="main" onClick={turnOnLocation}>Turn on location</Button>
       <p className="small soft">{me.mustShare ? 'Rather not? Ask the Game Master, who can let you play without it.' : 'You can play without it.'}</p>
@@ -45,7 +45,7 @@ export function PassCard({ view }: { view: PlayerView }) {
       <div className="grow stack tight">
         <span className="row apart"><strong>Pass to the final</strong><span className="tabular">{pass.solved} of {pass.needed} QR codes solved</span></span>
         <Meter value={pass.solved} max={pass.needed} label="QR codes solved" />
-        <span className="small soft">Solve one mission at a QR code and it counts.{view.squad.unfound > 0 && ` ${view.squad.unfound} open QR codes are still hidden from you.`}</span>
+        <span className="small soft">Solve one challenge at a QR code and it counts. The rest there are extra points.{view.squad.unfound > 0 && ` ${view.squad.unfound} open QR codes are still hidden from you.`}</span>
       </div>
     </section>
   );
@@ -71,18 +71,16 @@ export function ClueList({ view }: { view: PlayerView }) {
 }
 
 /** The same positions as the map, in words, freshest first. */
-export function RivalList({ view, campus }: { view: PlayerView; campus: CampusView }) {
+export function RivalList({ view }: { view: PlayerView }) {
   const people = useStore((s) => s.people);
   const now = useMatchNow();
   const rivals = Object.values(people).filter((p) => p.squadId !== view.squad.id);
   if (rivals.length === 0) return null;
-  const floors = new Map(campus.buildings.flatMap((b) => b.floors.map((f) => [f.id, `${b.name}, ${f.name}`] as const)));
-  const seen = rivals.filter((p) => p.place).sort((a, b) => b.place!.at - a.place!.at);
+  const seen = rivals.flatMap((p) => { const at = Math.max(p.spot?.at ?? 0, p.qr?.at ?? 0); return at ? [{ ...p, at }] : []; }).sort((a, b) => b.at - a.at);
   return (
     <details className="rivals">
-      <summary>Rivals on the map: {seen.length} of {rivals.length}</summary>
-      <ul>{seen.map((p) => <li key={p.id} className="row apart"><span><strong>{p.name}</strong> <span className="small soft">squad {p.squad}{p.down && ', knocked out'}</span></span><span className="small soft">{floors.get(p.place!.floorId)}, {ageText(now - p.place!.at)}</span></li>)}</ul>
-      <p className="small soft">Indoors, the map shows the area of a rival’s last scan, not the exact spot.</p>
+      <summary>Rivals: {seen.length} of {rivals.length} seen</summary>
+      <ul>{seen.map((p) => <li key={p.id} className="row apart"><span><strong>{p.name}</strong> <span className="small soft">squad {p.squad}{p.down && ', knocked out'}</span></span><span className="small soft">{p.qr && `last scan QR ${p.qr.number}, `}{ageText(now - p.at)}</span></li>)}</ul>
     </details>
   );
 }

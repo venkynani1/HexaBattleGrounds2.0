@@ -5,7 +5,8 @@ import type { Role } from '../../src/shared/constants.ts';
 import { fitMap } from '../../src/shared/geo.ts';
 import { sampleCampus } from '../../src/shared/sample-campus.ts';
 import { stationNumbers } from '../../src/shared/campus.ts';
-import { people, publicName } from '../../src/server/engine/hunt.ts';
+import { publicName } from '../../src/server/engine/hunt.ts';
+import { people } from '../../src/server/engine/radar.ts';
 import { campusView, hostView } from '../../src/server/engine/view.ts';
 import { errorCode, World } from '../helpers.ts';
 
@@ -75,19 +76,66 @@ describe('location', () => {
     expect(w.view(a.medic).me.mustShare).toBe(false);
   });
 
-  it('shows rivals the zone of a scan but never the QR spot, and squad mates the exact place', () => {
+  it('puts everyone on a map of metres, from their phone or from a scan, and learns where the stations are', () => {
     const w = hunt();
     const a = w.squad('Alpha');
     const b = w.squad('Bravo');
     share(w, a); share(w, b);
     w.startLive();
-    w.scan(b.scout, 's-atrium');
-    const station = w.engine.station('s-atrium');
-    const row = people(w.engine).find((r) => r.id === b.scout)!;
-    expect(row.place).toMatchObject({ gps: false, at: Math.round(w.engine.clock / 1000) * 1000 });
-    expect({ x: row.place!.x, y: row.place!.y }).not.toEqual(station.position);
-    expect(w.view(b.gunner).squad.members.find((m) => m.id === b.scout)!.place).toMatchObject(station.position);
-    expect(JSON.stringify(w.view(a.gunner))).not.toContain(b.scout);
+    const row = (id: string) => people(w.engine).find((r) => r.id === id)!;
+    const gps = (id: string, east: number, south: number, accuracyM = 10) => w.do(id, { type: 'locate', on: true, position: spot(east, south, accuracyM) });
+    // The first phone heard becomes the middle, because nobody has said where the Core is.
+    gps(a.gunner, 0, 0);
+    gps(b.scout, 40, -30);
+    expect(row(b.scout)).toMatchObject({ spot: { x: 40, y: -30, gps: true }, qr: null });
+    gps(b.scout, 500, 500, 200);
+    expect(row(b.scout).spot).toMatchObject({ x: 40, y: -30 });
+    // A scan without a position says which QR code, and nothing about where that is.
+    w.scan(b.medic, 's-cafe');
+    expect(row(b.medic)).toMatchObject({ spot: null, qr: { number: w.engine.qrNumber(w.engine.station('s-cafe')) } });
+    // One scan with a good position teaches the place to everyone who scans there later.
+    w.do(a.scout, { type: 'scan', code: w.code('s-cafe'), position: spot(100, 20, 8) });
+    w.scan(b.gunner, 's-cafe');
+    const near = row(b.gunner).spot!;
+    expect(Math.hypot(near.x - 100, near.y - 20)).toBeLessThan(9);
+    expect(near.gps).toBe(false);
+    // A vague fix does not push someone away from the QR code they have just scanned.
+    gps(b.gunner, 160, 20, 60);
+    expect(row(b.gunner).spot).toEqual(near);
+    // Nobody is told a coordinate, and nothing outlives the match.
+    expect(JSON.stringify([people(w.engine), w.view(a.scout)])).not.toMatch(/12\.79|12\.8|80\.2/);
+    w.host({ type: 'end' });
+    expect(JSON.stringify(w.engine.state)).not.toMatch(/12\.79|12\.8|80\.2/);
+    expect(people(w.engine).every((p) => !p.spot && !p.qr)).toBe(true);
+  });
+
+  it('lets the circle decide only when it knows where every open station is', () => {
+    const w = hunt({ zoneGraceSec: 0, zoneEverySec: 10, zoneRadiusM: 200 });
+    const a = w.squad('Alpha');
+    share(w, a);
+    w.engine.station('s-atrium').geo = { ...spot(0, 0), radiusM: 60 };
+    w.startLive();
+    const walk = (east: number) => { w.do(a.scout, { type: 'locate', on: true, position: spot(east, 0) }); w.pass(1_000); };
+    expect(w.view(a.scout).circle).toMatchObject({ x: 0, y: 0, r: 200 });
+    walk(900);
+    expect(w.view(a.scout).me.zoneHitAt).toBeNull();
+    w.engine.content.campus.checkpoints.forEach((c, i) => { c.geo = { ...spot(i * 10, 0), radiusM: 60 }; });
+    expect(w.view(a.scout).circle!.r).toBeLessThan(130);
+    walk(900);
+    expect(w.view(a.scout).me.zoneHitAt).not.toBeNull();
+    walk(20);
+    expect(w.view(a.scout).me.zoneHitAt).toBeNull();
+  });
+
+  it('names the QR codes that close next once the warning is out', () => {
+    const w = hunt();
+    const a = w.squad('Alpha');
+    share(w, a);
+    w.startLive();
+    expect(w.view(a.scout).closing).toEqual([]);
+    const ring = w.engine.state.timeline!.rings[0]!;
+    w.goTo(ring.at - 1_000);
+    expect(w.view(a.scout).closing).toContain(w.engine.qrNumber(closingStation(w)));
   });
 
   it('follows a phone outdoors, ignores vague fixes, and keeps people indoors who are indoors', () => {
@@ -112,7 +160,6 @@ describe('location', () => {
     // Off the edge of the map changes nothing.
     w.do(a.medic, { type: 'locate', on: true, position: spot(90_000, 0) });
     expect(w.engine.player(a.medic).place!.floorId).toBe(floorId);
-    expect(JSON.stringify(w.engine.state)).not.toContain('12.79');
     w.host({ type: 'end' });
     expect(Object.values(w.engine.state.players).every((p) => !p.place)).toBe(true);
   });
@@ -124,7 +171,7 @@ describe('hidden QR codes', () => {
     const a = w.squad('Alpha');
     share(w, a);
     w.startLive();
-    expect(campusView(w.engine).stations).toEqual([]);
+    expect(campusView(w.engine)).toMatchObject({ stations: [], buildings: [] });
     const { spawnId } = w.engine.squad(a.id);
     expect(w.view(a.scout).stations.map((s) => s.id)).toEqual([spawnId]);
     const other = w.engine.content.campus.checkpoints.find((c) => c.enabled && c.id !== spawnId && w.engine.stationOpen(c))!;
@@ -133,7 +180,7 @@ describe('hidden QR codes', () => {
     expect(seen).not.toContain(other.id);
     expect(seen).toContain(publicName(w.engine, other));
     w.scan(a.scout, other.id);
-    expect(w.view(a.gunner).stations.find((s) => s.id === other.id)!.spot).toMatchObject({ position: other.position, label: other.label });
+    expect(w.view(a.gunner).stations.find((s) => s.id === other.id)!.spot).toEqual({ number: w.engine.qrNumber(other), label: other.label, where: expect.any(String) });
   });
 
   it('gives The Stalker one clue at a time, and lets the squad aim for it', () => {
@@ -216,6 +263,7 @@ describe('outside the zone', () => {
     const w = hunt();
     const a = w.squad('Alpha');
     share(w, a);
+    w.engine.station('s-atrium').geo = { ...spot(0, 0), radiusM: 60 };
     w.startLive();
     const first = w.view(a.scout).circle!;
     expect(first.next!.r).toBeLessThanOrEqual(first.r);

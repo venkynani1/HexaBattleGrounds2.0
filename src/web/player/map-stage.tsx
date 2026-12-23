@@ -1,17 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 
-const MAX_ZOOM = 5;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
  * The map as a place to move around in: drag with one finger, pinch with two, or use the wheel. The floor starts out
  * filling the part of the screen that the controls leave free.
  */
-export function MapStage({ aspect, focus, floorId, children }: {
-  aspect: number; floorId: string;
+export function MapStage({ aspect, focus, floorId, maxZoom = 5, children }: {
+  aspect: number; maxZoom?: number;
+  /** The view starts over when this changes. */
+  floorId: string;
   /** Where to look, in map units from 0 to 1000. A new object moves the view there. */
-  focus: { x: number; y: number } | null;
+  focus: { x: number; y: number; zoom?: number } | null;
   children: (zoom: number) => ReactNode;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -26,7 +27,7 @@ export function MapStage({ aspect, focus, floorId, children }: {
     return () => watch.disconnect();
   }, []);
   useLayoutEffect(() => setLook({ x: 500, y: 500, zoom: 1 }), [floorId]);
-  useLayoutEffect(() => { if (focus) setLook((l) => ({ ...focus, zoom: Math.max(l.zoom, 2) })); }, [focus]);
+  useLayoutEffect(() => { if (focus) setLook((l) => ({ x: focus.x, y: focus.y, zoom: focus.zoom ?? Math.max(l.zoom, 2) })); }, [focus]);
 
   // Room for the bars above and below. Between them the whole floor fits at a zoom of 1.
   const top = 128;
@@ -35,10 +36,10 @@ export function MapStage({ aspect, focus, floorId, children }: {
   const height = width / aspect;
   const place = (l: typeof look) => ({ left: size.w / 2 - (l.x / 1000) * width * l.zoom, top: top + free / 2 - (l.y / 1000) * height * l.zoom });
   const at = place(look);
-  const move = (l: typeof look) => setLook({ zoom: clamp(l.zoom, 1, MAX_ZOOM), x: clamp(l.x, 0, 1000), y: clamp(l.y, 0, 1000) });
+  const move = (l: typeof look) => setLook({ zoom: clamp(l.zoom, 1, maxZoom), x: clamp(l.x, 0, 1000), y: clamp(l.y, 0, 1000) });
   /** Zooms around one spot on the screen, so that it stays under the finger. */
   const zoomAt = (l: typeof look, factor: number, px: number, py: number) => {
-    const zoom = clamp(l.zoom * factor, 1, MAX_ZOOM);
+    const zoom = clamp(l.zoom * factor, 1, maxZoom);
     const p = place(l);
     const mx = (px - p.left) / (width * l.zoom);
     const my = (py - p.top) / (height * l.zoom);

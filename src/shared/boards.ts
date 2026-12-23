@@ -6,15 +6,21 @@
 export type Board =
   /** Mirrors bend a beam across a square floor. `entries` are the ports where the beams come in. */
   | { kind: 'laser'; size: number; entries: number[] }
-  /** Tiles hold a mask of open sides: 1 up, 2 right, 4 down, 8 left. */
-  | { kind: 'circuit'; size: number; tiles: number[]; source: number }
-  /** `on` lists the lamps that are still lit. */
-  | { kind: 'lights'; size: number; on: number[] }
   | { kind: 'breaker'; slots: number; digits: number; tries: number }
-  | { kind: 'echo'; beats: number; stepMs: number }
-  | { kind: 'cameras'; size: number; from: number; to: number }
-  | { kind: 'lineup'; agents: string[] }
-  | { kind: 'display'; digits: number };
+  /** `cages` gives the cage that each square belongs to. */
+  | { kind: 'cages'; size: number; cages: number[] }
+  | { kind: 'mines'; size: number; mines: number }
+  | { kind: 'blueprint'; size: number }
+  /** `areas` gives the area that each square belongs to. */
+  | { kind: 'guards'; size: number; areas: number[] }
+  | { kind: 'rotor'; text: string }
+  /** Signals are numbered: the switches first, then the gates in order. Each gate reads two earlier signals. */
+  | { kind: 'gates'; switches: number; gates: [number, number][]; rows: number[]; lamps: number[] }
+  | { kind: 'liars'; suspects: string[]; liars: number | null }
+  | { kind: 'getaway'; size: number; from: number; to: number; budget: number };
+
+/** Every board there is. A match saved before one of them was retired drops the puzzles that nobody can play now. */
+export const BOARD_KINDS: ReadonlySet<string> = new Set<Board['kind']>(['laser', 'breaker', 'cages', 'mines', 'blueprint', 'guards', 'rotor', 'gates', 'liars', 'getaway']);
 
 export interface Try { code: string; exact: number; near: number }
 
@@ -61,52 +67,7 @@ export function trace(size: number, mirrors: Mirrors, port: number): { cells: nu
   return { cells, exit };
 }
 
-/* ---------- Power grid ---------- */
-
-export const turnTile = (mask: number, turns: number): number => {
-  const t = turns % 4;
-  return ((mask << t) | (mask >> (4 - t))) & 15;
-};
-
-/** Every tile that has current, starting at the source. */
-export function powered(size: number, tiles: number[], source: number): Set<number> {
-  const live = new Set([source]);
-  const queue = [source];
-  for (let cell = queue.pop(); cell !== undefined; cell = queue.pop()) {
-    const x = cell % size;
-    const y = Math.floor(cell / size);
-    STEP.forEach(([dx, dy], d) => {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!(tiles[cell]! & (1 << d)) || nx < 0 || ny < 0 || nx >= size || ny >= size) return;
-      const next = ny * size + nx;
-      if (live.has(next) || !(tiles[next]! & (1 << ((d + 2) % 4)))) return;
-      live.add(next);
-      queue.push(next);
-    });
-  }
-  return live;
-}
-
-/* ---------- Blackout ---------- */
-
-/** A switch flips its own lamp and the ones above, below, left and right of it. */
-export function pressLamp(size: number, on: ReadonlySet<number>, cell: number): Set<number> {
-  const next = new Set(on);
-  const x = cell % size;
-  const y = Math.floor(cell / size);
-  for (const [dx, dy] of [[0, 0], ...STEP]) {
-    const nx = x + dx!;
-    const ny = y + dy!;
-    if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-    const c = ny * size + nx;
-    if (!next.delete(c)) next.add(c);
-  }
-  return next;
-}
-export const lampsToText = (cells: number[]): string => cells.map((c) => c.toString(36)).join('');
-
-/* ---------- Camera run ---------- */
+/* ---------- Getaway route ---------- */
 
 export const MOVES = 'URDL';
 /** Where a route ends up, square by square. Null when it leaves the floor or the text is not a route. */
@@ -125,15 +86,81 @@ export function walk(size: number, from: number, route: string): number[] | null
   return cells;
 }
 
-/* ---------- Broken display ---------- */
+/** Costs travel as one number each: square times ten, plus the cost. The start is free. */
+export const routeCost = (cells: number[], costs: ReadonlyMap<number, number>): number => cells.slice(1).reduce((n, c) => n + (costs.get(c) ?? 0), 0);
+export const readPairs = (data: number[]): Map<number, number> => new Map(data.map((d) => [Math.floor(d / 10), d % 10]));
 
-/** Segments a to g for each digit: top, upper right, lower right, bottom, lower left, upper left, middle. */
-export const DIGIT_SEGMENTS = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'].map((s) => [...s].map((c) => c.charCodeAt(0) - 97).sort((a, b) => a - b));
+/* ---------- Vault sums ---------- */
 
-/** The digit a set of lit segments shows, or null when it is not a digit yet. */
-export function readDigit(lit: ReadonlySet<number>): number | null {
-  const at = DIGIT_SEGMENTS.findIndex((s) => s.length === lit.size && s.every((x) => lit.has(x)));
-  return at < 0 ? null : at;
+/** The last one means that the note is torn: the total is known, the operation is not. */
+export const OPERATIONS = ['+', '×', '−', '÷', '?'] as const;
+export interface CageRule { cage: number; op: number; total: number }
+export const packCage = (c: CageRule): number => c.cage * 10_000 + c.op * 1_000 + c.total;
+export const readCage = (d: number): CageRule => ({ cage: Math.floor(d / 10_000), op: Math.floor(d / 1_000) % 10, total: d % 1_000 });
+
+export function cageHolds(values: number[], op: number, total: number): boolean {
+  switch (op) {
+    case 0: return values.reduce((a, b) => a + b, 0) === total;
+    case 1: return values.reduce((a, b) => a * b, 1) === total;
+    case 2: return values.length === 2 && Math.abs(values[0]! - values[1]!) === total;
+    case 3: return values.length === 2 && Math.max(...values) === total * Math.min(...values);
+    default: return [0, 1, 2, 3].some((o) => cageHolds(values, o, total));
+  }
+}
+
+/** Squares around one square, corners included. */
+export function around(size: number, cell: number): number[] {
+  const x = cell % size;
+  const y = Math.floor(cell / size);
+  return [-1, 0, 1].flatMap((dy) => [-1, 0, 1].flatMap((dx) => {
+    const nx = x + dx;
+    const ny = y + dy;
+    return (dx || dy) && nx >= 0 && ny >= 0 && nx < size && ny < size ? [ny * size + nx] : [];
+  }));
+}
+
+/* ---------- Blueprint ---------- */
+
+/** The lengths of the blocks in a line, as digits: "2 1" is 21. An empty line is 0. Lines are the rows, then the columns. */
+export const blocks = (line: boolean[]): string => line.map((x) => (x ? '#' : ' ')).join('').split(' ').filter(Boolean).map((b) => b.length).join('') || '0';
+export const packLine = (line: number, text: string): number => line * 10_000 + Number(text);
+export const readLines = (data: number[]): Map<number, string> => new Map(data.map((d) => [Math.floor(d / 10_000), String(d % 10_000)]));
+export const lineName = (line: number, size: number): string => (line < size ? `Row ${line + 1}` : `Column ${String.fromCharCode(65 + line - size)}`);
+export const lineCells = (line: number, size: number): number[] => Array.from({ length: size }, (_, i) => (line < size ? line * size + i : i * size + line - size));
+
+/* ---------- Cipher machine ---------- */
+
+const A = 65;
+const turn = (c: string, by: number): string => String.fromCharCode(A + ((((c.charCodeAt(0) - A + by) % 26) + 26) % 26));
+export interface RotorStep { kind: number; a: number; b: number }
+/** What each step tells the person decoding to do, in words, and how to do it. */
+export const ROTOR_STEPS: { say: (a: number, b: number) => string; run: (text: string, a: number, b: number) => string }[] = [
+  { say: () => 'Write the whole message backwards.', run: (t) => [...t].reverse().join('') },
+  { say: () => 'Swap the letters in each pair: 1 with 2, 3 with 4, and so on. A last letter without a partner stays.', run: (t) => t.replace(/(.)(.)/g, '$2$1') },
+  { say: () => 'Mirror the alphabet: A becomes Z, B becomes Y, C becomes X, and so on.', run: (t) => [...t].map((c) => String.fromCharCode(2 * A + 25 - c.charCodeAt(0))).join('') },
+  { say: (a) => `Move every letter ${a} back in the alphabet.`, run: (t, a) => [...t].map((c) => turn(c, -a)).join('') },
+  { say: (a, b) => `Move letters 1, 3, 5, 7 and 9 back by ${a}. Move letters 2, 4, 6 and 8 forward by ${b}.`, run: (t, a, b) => [...t].map((c, i) => turn(c, i % 2 ? b : -a)).join('') },
+  { say: (a) => `Move letter 1 back by ${a}, letter 2 back by ${2 * a}, letter 3 back by ${3 * a}, and so on: ${a} more each time.`, run: (t, a) => [...t].map((c, i) => turn(c, -a * (i + 1))).join('') },
+  { say: (a) => `Take the first ${a} letters and put them at the end.`, run: (t, a) => t.slice(a) + t.slice(0, a) },
+];
+export const runStep = (text: string, s: RotorStep): string => ROTOR_STEPS[s.kind]!.run(text, s.a, s.b);
+
+/* ---------- Logic gates ---------- */
+
+export const GATES = ['AND', 'OR', 'XOR', 'NAND', 'NOR'] as const;
+export const GATE_RULES = ['both are on', 'at least one is on', 'exactly one is on', 'they are not both on', 'both are off'] as const;
+const gateOut = (type: number, a: boolean, b: boolean): boolean => [a && b, a || b, a !== b, !(a && b), !(a || b)][type]!;
+
+/** The state of every signal. A gate of unknown type, or one that reads such a gate, is null. */
+export function signals(board: Extract<Board, { kind: 'gates' }>, types: ReadonlyMap<number, number>, on: readonly boolean[]): (boolean | null)[] {
+  const all: (boolean | null)[] = Array.from({ length: board.switches }, (_, i) => on[i] ?? false);
+  board.gates.forEach(([a, b], i) => {
+    const type = types.get(i);
+    const x = all[a]!;
+    const y = all[b]!;
+    all.push(type === undefined || all[a] === null || all[b] === null ? null : gateOut(type, x, y));
+  });
+  return all;
 }
 
 /* ---------- Code breaker ---------- */

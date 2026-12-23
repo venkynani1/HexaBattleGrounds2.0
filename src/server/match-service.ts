@@ -9,7 +9,7 @@ import { checkPhotographer, clearPhoto, setPhoto } from './engine/photo.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
 import { campusView, hostView, playerView } from './engine/view.ts';
-import { people } from './engine/hunt.ts';
+import { people } from './engine/radar.ts';
 import { describeError } from './errors.ts';
 
 export interface PlayerLink {
@@ -409,7 +409,7 @@ export class MatchService {
     for (const id of this.sentPeople.keys()) {
       if (here.has(id)) continue;
       this.sentPeople.delete(id);
-      changed.push({ id, name: '', squadId: '', squad: 0, down: false, place: null });
+      changed.push({ id, name: '', squadId: '', squad: 0, down: false, spot: null, qr: null });
     }
     if (changed.length === 0) return;
     this.lastPeopleAt = this.now();

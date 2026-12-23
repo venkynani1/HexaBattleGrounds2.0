@@ -38,7 +38,7 @@ export class Repo {
     const zones = await all<{ id: string; floor_id: string; name: string; kind: Zone['kind']; polygon: Zone['polygon']; combat: boolean; spawn: boolean; core: boolean; closes_at_ring: number }>(
       'SELECT * FROM shadows.zones ORDER BY sort',
     );
-    const checkpoints = await all<{ id: string; zone_id: string; label: string; x: number; y: number; enabled: boolean; loot: boolean; geo: Checkpoint['geo'] }>(
+    const checkpoints = await all<{ id: string; zone_id: string; label: string; x: number; y: number; enabled: boolean; loot: boolean; geo: Checkpoint['geo']; number: number | null; clue: string | null }>(
       'SELECT * FROM shadows.checkpoints ORDER BY sort',
     );
     const missions = await all<Record<string, unknown>>('SELECT * FROM shadows.missions ORDER BY sort');
@@ -53,7 +53,7 @@ export class Repo {
           })),
         })),
       })),
-      checkpoints: checkpoints.map((c) => ({ id: c.id, zoneId: c.zone_id, label: c.label, position: { x: c.x, y: c.y }, enabled: c.enabled, loot: c.loot, geo: c.geo })),
+      checkpoints: checkpoints.map((c) => ({ id: c.id, zoneId: c.zone_id, label: c.label, position: { x: c.x, y: c.y }, enabled: c.enabled, loot: c.loot, geo: c.geo, ...(c.number === null ? {} : { number: c.number }), ...(c.clue ? { clue: c.clue } : {}) })),
       missions: missions.map((m) => ({
         id: m.id, checkpointId: m.checkpoint_id, type: m.type, title: m.title, brief: m.brief, points: m.points, minPresent: m.min_present,
         timeLimitSec: m.time_limit_sec, difficulty: m.difficulty, enabled: m.enabled, question: m.question, answers: m.answers, route: m.route,
@@ -80,8 +80,8 @@ export class Repo {
       const zones = floors.flatMap((f) => f.zones.map((z) => ({ ...z, floorId: f.id })));
       await insert(q, 'zones', ['id', 'floor_id', 'name', 'kind', 'polygon', 'combat', 'spawn', 'core', 'closes_at_ring', 'sort'],
         zones.map((z, i) => [z.id, z.floorId, z.name, z.kind, JSON.stringify(z.polygon), z.combat, z.spawn, z.core, z.closesAtRing, i]));
-      await insert(q, 'checkpoints', ['id', 'zone_id', 'label', 'x', 'y', 'enabled', 'loot', 'geo', 'sort'],
-        campus.checkpoints.map((c, i) => [c.id, c.zoneId, c.label, c.position.x, c.position.y, c.enabled, c.loot, c.geo && JSON.stringify(c.geo), i]));
+      await insert(q, 'checkpoints', ['id', 'zone_id', 'label', 'x', 'y', 'enabled', 'loot', 'geo', 'number', 'clue', 'sort'],
+        campus.checkpoints.map((c, i) => [c.id, c.zoneId, c.label, c.position.x, c.position.y, c.enabled, c.loot, c.geo && JSON.stringify(c.geo), c.number ?? null, c.clue || null, i]));
       await insert(q, 'missions', ['id', 'checkpoint_id', 'type', 'title', 'brief', 'points', 'min_present', 'time_limit_sec', 'difficulty', 'enabled', 'question', 'answers', 'route', 'sort'],
         campus.missions.map((m, i) => [m.id, m.checkpointId, m.type, m.title, m.brief, m.points, m.minPresent, m.timeLimitSec, m.difficulty, m.enabled, m.question, JSON.stringify(m.answers), JSON.stringify(m.route), i]));
       await q.query('DELETE FROM shadows.floor_plans WHERE floor_id NOT IN (SELECT id FROM shadows.floors)', []);

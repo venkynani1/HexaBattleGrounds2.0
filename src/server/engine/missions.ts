@@ -2,6 +2,7 @@ import type { MissionDef } from '../../shared/campus.ts';
 import { ROLES, ROLE_INFO, SHOOTER } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
+import { checkPass } from './hunt.ts';
 import { makePuzzle, matches } from './puzzles.ts';
 import { must } from './state.ts';
 import type { Player, Squad, SquadMission } from './state.ts';
@@ -91,6 +92,7 @@ function complete(e: Engine, squad: Squad, def: MissionDef, m: SquadMission, p: 
   }
   const note = `“${def.title}” complete. +${points}${doubled ? ' (double points)' : ''}`;
   e.emit({ squadId: squad.id }, 'mission.done', note, 'good', { missionId: def.id, points, playerId: p?.id });
+  checkPass(e, squad);
   return note;
 }
 

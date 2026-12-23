@@ -105,7 +105,7 @@ export function Join() {
         <section className="ground-rules">
           <h3>Ground rules</h3>
           <ul>
-            <li>Walk. Running never helps: stations make you wait between scans.</li>
+            <li>Walk. Running never helps: QR codes make you wait between scans, and the zone closes slowly.</li>
             <li>Stand still before you use the camera, clear of stairs, doors and roads.</li>
             <li>Stay out of areas marked “No entry”, and leave people who are working alone.</li>
             <li>Point the camera at target badges only, never at bystanders.</li>
@@ -117,7 +117,7 @@ export function Join() {
         <Button type="submit" kind="main" busy={busy}>Join the match</Button>
         <details className="small soft">
           <summary>What this game stores</summary>
-          <p>Your nickname, squad, role and what happens in the match. The organiser’s server deletes it automatically after a set time, 30 days unless they changed it. Your squad can add one photo, which only your squad and the Game Master see, and any of you can remove. Other camera pictures never leave your phone. Location is off unless you turn it on.</p>
+          <p>Your nickname, squad, role and what happens in the match. The organiser’s server deletes it automatically after a set time, 30 days unless they changed it. Your squad can add one photo, which only your squad and the Game Master see, and any of you can remove. Other camera pictures never leave your phone. If the match uses live location, everyone in it sees your position while it runs. Only the latest spot is kept, and it is wiped when the match ends. The match record keeps which QR codes you scanned. Location is off until you turn it on.</p>
         </details>
       </form>
     </main>

@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import type { CampusView, PlayerView } from '../../shared/protocol.ts';
 import { Icon } from '../ui/icons.tsx';
 import { Button } from '../ui/common.tsx';
 import { useWakeLock } from '../lib/wake-lock.ts';
@@ -5,11 +7,23 @@ import { Down } from './down.tsx';
 import { Game } from './game.tsx';
 import { Join } from './join.tsx';
 import { Lobby } from './lobby.tsx';
+import { useLiveLocation } from './location.ts';
 import { Results } from './results.tsx';
 import { useStore } from './store.ts';
 
+/** Where stations are secret, the ones the squad has found arrive with its own view. */
+function useFoundStations(campus: CampusView | null, view: PlayerView | null): CampusView | null {
+  const stations = view?.match?.config.hunt ? view.stations : null;
+  return useMemo(() => {
+    if (!campus || !stations) return campus;
+    return { ...campus, stations: stations.flatMap((s) => (s.spot ? [{ id: s.id, label: s.spot.label, zoneId: s.spot.zoneId, position: s.spot.position, core: s.spot.core, geo: false }] : [])) };
+  }, [campus, stations]);
+}
+
 export function App() {
-  const { token, view, campus, online } = useStore();
+  const { token, view, campus: sent, online } = useStore();
+  const campus = useFoundStations(sent, view);
+  useLiveLocation(view, online);
   const status = view?.match.status;
   useWakeLock(status === 'deploy' || status === 'live' || status === 'finale');
 

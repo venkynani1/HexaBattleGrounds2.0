@@ -24,7 +24,7 @@ export function Squads({ view }: { view: HostView }) {
           <section key={s.id} className="squad-card">
             <header className="row apart"><div><p className="squad-number">{squadNumber(s.number)}</p><h3>{s.name}</h3></div><button type="button" className="link tabular" onClick={() => setScoring(s.id)} aria-label={`Adjust score of ${s.name}`}>{s.score} pts</button></header>
             {s.photo && <HostPhoto id={s.photo} squad={s} />}
-            <p className="small soft">Code {s.code}{s.spawn && `. Spawn: ${s.spawn}`}{s.missionsDone > 0 && `. ${s.missionsDone} missions`}</p>
+            <p className="small soft">Code {s.code}{s.spawn && `. Spawn: ${s.spawn}`}{s.missionsDone > 0 && `. ${s.missionsDone} missions`}{s.pass !== 'none' && (s.pass === 'scanned' ? '. In the final' : '. Has the pass')}</p>
             <ul>
               {ROLES.map((r) => {
                 const p = view.players.find((x) => x.squadId === s.id && x.role === r);
@@ -33,7 +33,7 @@ export function Squads({ view }: { view: HostView }) {
                     {p ? (
                       <button type="button" onClick={() => setChosen(p.id)}>
                         <span className="role-mark small-mark"><Icon name={r} size={15} /></span>
-                        <span className="grow"><span className="role-name">{ROLE_INFO[r].name}</span> {p.name}<span className="small soft"> {!p.online ? 'offline' : view.match.status === 'lobby' ? (p.ready ? 'ready' : '') : p.station ?? ''}</span></span>
+                        <span className="grow"><span className="role-name">{ROLE_INFO[r].name}</span> {p.name}<span className="small soft"> {!p.online ? 'offline' : view.match.status === 'lobby' ? (p.ready ? 'ready' : view.match.config.hunt && !p.sharing && !p.excused ? 'location off' : '') : p.station ?? ''}</span></span>
                         <span className={`tabular ${p.hp === 0 ? 'bad' : ''}`}>{p.hp}</span>
                       </button>
                     ) : <span className="vacant"><span className="role-mark small-mark"><Icon name={r} size={15} /></span><span><span className="role-name">{ROLE_INFO[r].name}</span> open</span></span>}
@@ -70,6 +70,12 @@ function PlayerSheet({ p, view, onClose }: { p: HostPlayerView; view: HostView; 
   return (
     <Sheet title={p.name} onClose={onClose}>
       <p>{ROLE_INFO[p.role].name}, {p.hp} HP, {p.online ? 'online' : 'offline'}{p.station && `, at ${p.station}`}{p.badgeNumber && `, printed badge ${p.badgeNumber}`}.</p>
+      {view.match.config.hunt && (
+        <div className="stack">
+          <p>{p.sharing ? 'Shares location.' : p.excused ? 'Plays without sharing location.' : 'Does not share location yet.'}{p.outside && ' Outside the zone right now.'}</p>
+          {view.match.config.locationRequired && !p.sharing && <Button onClick={() => command({ type: 'excuseLocation', playerId: p.id, excused: !p.excused })}>{p.excused ? 'Require location again' : 'Let them play without location'}</Button>}
+        </div>
+      )}
       {link ? (
         <section className="row wrap relink"><div className="relink-qr"><Qr text={link} label="Sign in on a new phone" /></div><p className="grow">Scan this with the new phone’s camera. It signs {p.name} in there and has already signed the old phone out. Show it only to {p.name}.</p></section>
       ) : <Button onClick={newPhone}>Move to a new phone</Button>}

@@ -6,6 +6,7 @@ import { useMatchNow } from '../lib/clock.ts';
 import { Button, Countdown, Meter } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { RoleBadge } from '../ui/role-art.tsx';
+import { ClueList } from './hunt.tsx';
 import { AnswerForm } from './missions.tsx';
 import { send } from './store.ts';
 
@@ -41,7 +42,7 @@ function Command({ view }: { view: PlayerView }) {
         <dl className="tally">
           <div><dt>Missions done</dt><dd>{progress.done}</dd></div>
           <div><dt>Running</dt><dd>{progress.active}</dd></div>
-          <div><dt>Stations found</dt><dd>{progress.visited}</dd></div>
+          <div><dt>{match.config.hunt ? 'QR codes found' : 'Stations found'}</dt><dd>{progress.visited}</dd></div>
         </dl>
       )}
       <div className="orders">
@@ -56,7 +57,7 @@ function Command({ view }: { view: PlayerView }) {
 }
 
 function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
-  const { me, squad, stations } = view;
+  const { me, squad, stations, match } = view;
   const now = useMatchNow();
   const where = new Map(campus.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones.map((z) => [z.id, `${b.name}, ${f.name}, ${z.name}`] as const))));
   const targets = stations
@@ -67,8 +68,10 @@ function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
   return (
     <>
       {me.role === 'scout' && (
-        <Button className="role-button role-scout" disabled={me.pulseAt > now} onClick={() => send({ type: 'pulse' })}><Icon name="pulse" />{me.pulseAt > now ? <>Pulse ready in <Countdown to={me.pulseAt} /></> : 'Pulse for rivals'}</Button>
+        <Button className="role-button role-scout" disabled={me.pulseAt > now} onClick={() => send({ type: 'pulse' })}><Icon name="pulse" />{me.pulseAt > now ? <>Pulse ready in <Countdown to={me.pulseAt} /></> : match.config.hunt ? 'Find a hidden QR code' : 'Pulse for rivals'}</Button>
       )}
+      {match.config.hunt && <p className="small soft">{squad.unfound ? `${squad.unfound} open QR codes are still hidden. Each pulse gives a clue to the nearest one.` : 'Your squad has found every open QR code.'}</p>}
+      <ClueList view={view} />
       <p className="small soft">{targets.length ? 'Missions still open for your squad. Mark one and everyone sees it.' : 'No open missions right now.'}</p>
       <ul className="targets">
         {targets.slice(0, 8).map((t) => (
@@ -84,7 +87,7 @@ function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
 
 export function MarkButton({ view, stationId }: { view: PlayerView; stationId: string }) {
   const { me, squad, match, stations } = view;
-  if (match.status === 'deploy' || (me.role !== 'scout' && !squad.absent.includes('scout')) || !stations.find((s) => s.id === stationId)?.open) return null;
+  if (match.status === 'deploy' || (me.role !== 'scout' && !squad.absent.includes('scout')) || !(stations.find((s) => s.id === stationId)?.open || squad.clues.some((c) => c.stationId === stationId))) return null;
   const marked = squad.marked === stationId;
   return <Button className={marked ? '' : 'role-button role-scout'} onClick={() => send({ type: 'mark', stationId: marked ? null : stationId })}>{marked ? 'Clear target' : 'Mark target'}</Button>;
 }

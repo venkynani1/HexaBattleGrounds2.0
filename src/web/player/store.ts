@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
-import type { Ack, BoardRow, CampusView, Notice, PlayerCommand, PlayerView } from '../../shared/protocol.ts';
+import type { Ack, BoardRow, CampusView, Notice, PersonRow, PlayerCommand, PlayerView } from '../../shared/protocol.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
 import { stayConnected } from '../lib/connection.ts';
@@ -22,6 +22,8 @@ interface Store {
   view: PlayerView | null;
   campus: CampusView | null;
   board: BoardRow[];
+  /** Everyone's last known place, by player. Only in the live location game. */
+  people: Record<string, PersonRow>;
   toasts: Toast[];
   log: Notice[];
   goodbye: string;
@@ -46,7 +48,7 @@ function initialToken(): string | null {
 }
 
 export const useStore = create<Store>((set) => ({
-  token: null, online: false, view: null, campus: null, board: [], toasts: [], log: [], goodbye: '', hurtAt: 0,
+  token: null, online: false, view: null, campus: null, board: [], people: {}, toasts: [], log: [], goodbye: '', hurtAt: 0,
   signIn(token) {
     localStorage.setItem(TOKEN_KEY, token);
     set({ token, goodbye: '' });
@@ -56,7 +58,7 @@ export const useStore = create<Store>((set) => ({
     localStorage.removeItem(TOKEN_KEY);
     hangUp?.();
     socket = undefined;
-    set({ token: null, view: null, campus: null, online: false, board: [], toasts: [], log: [], goodbye: GONE[reason] ?? '' });
+    set({ token: null, view: null, campus: null, online: false, board: [], people: {}, toasts: [], log: [], goodbye: GONE[reason] ?? '' });
   },
   toast(text, tone = 'info') {
     const id = ++toastId;
@@ -67,7 +69,7 @@ export const useStore = create<Store>((set) => ({
 
 /** Routine news goes to the log only. */
 const QUIET = new Set(['join', 'scan', 'order', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
-const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
+const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'zone.out', 'pass', 'pass.scanned', 'challenge', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
 
 function connect(token: string): void {
   hangUp?.();
@@ -86,6 +88,11 @@ function connect(token: string): void {
   });
   s.on('campus', (campus: CampusView) => set({ campus }));
   s.on('board', (board: BoardRow[]) => set({ board }));
+  s.on('people', (rows: PersonRow[], all: boolean) => set((old) => {
+    const people = all ? {} : { ...old.people };
+    for (const row of rows) { if (row.name) people[row.id] = row; else delete people[row.id]; }
+    return { people };
+  }));
   s.on('notice', (notice: Notice) => {
     set((old) => ({ log: [notice, ...old.log].slice(0, 60) }));
     if (notice.kind === 'hit' || notice.kind === 'down') { set({ hurtAt: Date.now() }); feedback('hurt'); }

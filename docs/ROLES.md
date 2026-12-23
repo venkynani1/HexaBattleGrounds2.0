@@ -5,7 +5,7 @@ Every squad has one of each. A role that is taken cannot be chosen, switched to 
 | Role | Colour | Only this player can | Also responsible for |
 | --- | --- | --- | --- |
 | **The Boss**, commander | Gold | Shoot with the camera, send orders to the squad, buy hints with squad points, enter the final Core word | Watching mission progress, taking the squad selfie |
-| **The Stalker**, scout and intelligence | Cyan | Pulse for rivals, see the missions at stations nobody has visited, mark a target on every squad phone | The key to encrypted messages |
+| **The Stalker**, scout and intelligence | Cyan | Pulse for clues to hidden QR codes (for rivals under the classic rules), see the missions at stations nobody has visited, mark a target on every squad phone | The key to encrypted messages |
 | **The Hacker**, puzzle specialist | Purple | Enter decoded messages, override the lock after a wrong answer, use cipher keys | Piecing together everyone's clues |
 | **The Clutch**, support and recovery | Green | Heal, revive, run recovery missions, use medkits | The squad's health overview |
 

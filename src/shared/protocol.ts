@@ -27,11 +27,16 @@ export type JoinInput = z.infer<typeof JoinSchema>;
 const code = z.string().trim().min(4).max(80);
 const id = z.string().min(1).max(64);
 
+const PositionSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracyM: z.number().nonnegative() });
+export type Position = z.infer<typeof PositionSchema>;
+
 export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), ready: z.boolean() }),
   z.object({ type: z.literal('role'), role: z.enum(ROLES) }),
   z.object({ type: z.literal('leave') }),
-  z.object({ type: z.literal('scan'), code, position: z.object({ lat: z.number(), lng: z.number(), accuracyM: z.number().nonnegative() }).optional() }),
+  z.object({ type: z.literal('scan'), code, position: PositionSchema.optional() }),
+  /** Without a position, this only says whether the phone may share one. */
+  z.object({ type: z.literal('locate'), on: z.boolean(), position: PositionSchema.optional() }),
   z.object({ type: z.literal('bindBadge'), code }),
   z.object({ type: z.literal('badge') }),
   z.object({ type: z.literal('mission.start'), missionId: id }),
@@ -66,6 +71,10 @@ export const HostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('end') }),
   z.object({ type: z.literal('skipDeployment') }),
   z.object({ type: z.literal('startFinale') }),
+  z.object({ type: z.literal('scanPass'), code }),
+  z.object({ type: z.literal('givePass'), squadId: id }),
+  z.object({ type: z.literal('startChallenge') }),
+  z.object({ type: z.literal('excuseLocation'), playerId: id, excused: z.boolean() }),
   z.object({ type: z.literal('triggerEvent'), kind: z.enum(WORLD_EVENTS), checkpointId: id.optional() }),
   z.object({ type: z.literal('setCheckpoint'), checkpointId: id, enabled: z.boolean() }),
   z.object({ type: z.literal('announce'), message: z.string().trim().min(1).max(200) }),
@@ -102,11 +111,22 @@ export interface CampusView {
   stations: { id: string; label: string; zoneId: string; position: Point; core: boolean; geo: boolean }[];
 }
 
+/** Where someone was last known to be. `at` is on the match clock, so that phones can show how old it is. */
+export interface PlaceView { floorId: string; x: number; y: number; at: number; gps: boolean }
+
+/** One player on everyone's map. Sent on its own, and only when it changes. `place` is null once they are off the map. */
+export interface PersonRow { id: string; name: string; squadId: string; squad: number; down: boolean; place: PlaceView | null }
+
+/** The safe circle on the Core's map, in map units where the map is 1000 high. */
+export interface CircleView { floorId: string; x: number; y: number; r: number; next: { r: number; at: number } | null }
+
 export interface StationView {
   id: string; open: boolean; visited: boolean; spawn: boolean;
   /** Mission titles, known once the squad has been there, or if the player is The Stalker. */
   missions: { title: string; type: MissionType; points: number; done: boolean }[] | null;
   drop: boolean;
+  /** Where it is. Only in the live location game, where the campus map leaves stations out. */
+  spot?: { number: number; label: string; zoneId: string; position: Point; core: boolean };
 }
 
 export interface ZoneStateView { open: boolean; closesAt: number | null }
@@ -122,15 +142,19 @@ export interface MissionView {
   route: { label: string; done: boolean }[];
 }
 
+export interface ClueView { stationId: string; number: number; where: string; text: string; missions: { title: string; points: number }[] }
+
 export interface MemberView {
   id: string; name: string; role: Role; hp: number; shield: number; ready: boolean; online: boolean;
-  recoverAt: number | null; station: string | null; here: boolean; deployed: boolean;
+  recoverAt: number | null; station: string | null; here: boolean; deployed: boolean; place: PlaceView | null;
 }
 
 export interface PlayerView {
   match: {
     id: string; code: string; status: MatchStatus; config: GameConfig; campusName: string; sampleCampus: boolean;
     liveAt: number; finaleAt: number; endAt: number; nextRing: { number: number; at: number; warned: boolean } | null; ringsClosed: number;
+    /** When the final challenge starts by itself, and when it did start. */
+    challengeDue: number | null; challengeAt: number | null;
   };
   clock: ClockView;
   me: {
@@ -138,6 +162,10 @@ export interface PlayerView {
     ammo: number; nextShotAt: number; reloadUntil: number; skillAt: number; reviveAt: number; pulseAt: number;
     recoverAt: number | null; recovery: { prompt: string; retryAt: number; used: boolean } | null;
     protectedUntil: number; presence: { stationId: string; zoneId: string; label: string; until: number; combat: boolean } | null;
+    /** Whether the server has heard that this phone shares its location, and whether it has to. */
+    sharing: boolean; mustShare: boolean;
+    /** Set while outside the zone: when the next loss of health comes. */
+    zoneHitAt: number | null;
     nextStationAt: number; badgeNumber: number | null; exposed: boolean;
     stats: PlayerStats;
   };
@@ -149,6 +177,11 @@ export interface PlayerView {
     marked: string | null;
     photo: { id: string; by: string } | null;
     canPhoto: boolean;
+    /** Progress towards the pass, and the pass itself once earned. */
+    pass: { solved: number; needed: number; code: string | null; scanned: boolean } | null;
+    clues: ClueView[];
+    /** How many open QR codes the squad has yet to find. */
+    unfound: number;
   };
   /** The Boss's overview of the whole operation. */
   progress: { done: number; active: number; failed: number; visited: number; openStations: number } | null;
@@ -156,6 +189,7 @@ export interface PlayerView {
   support: { prompt: string | null; retryAt: number; readyAt: number } | null;
   stations: StationView[];
   zones: Record<string, ZoneStateView>;
+  circle: CircleView | null;
   missions: MissionView[];
   events: { id: string; kind: WorldEventKind; until: number; text: string; broadcast?: { prompt: string; solved: boolean; lockedUntil: number } }[];
   drops: { id: string; stationId: string; label: string; until: number; left: number; claimed: boolean }[];
@@ -172,15 +206,17 @@ export interface PlayerStats { shots: number; hits: number; knockouts: number; d
 export interface HostPlayerView {
   id: string; name: string; role: Role; squadId: string; hp: number; ammo: number; online: boolean; ready: boolean;
   station: string | null; stationId: string | null; presenceUntil: number | null; recoverAt: number | null; badgeNumber: number | null; stats: PlayerStats;
+  sharing: boolean; excused: boolean; outside: boolean; place: PlaceView | null;
 }
 export interface HostView {
   match: PlayerView['match'];
   clock: ClockView;
   board: BoardRow[];
-  squads: { id: string; number: number; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string; photo: string | null }[];
+  squads: { id: string; number: number; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string; photo: string | null; solved: number; pass: 'none' | 'earned' | 'scanned' }[];
   players: HostPlayerView[];
   stations: { id: string; label: string; zoneId: string; enabled: boolean; open: boolean; players: number }[];
   zones: Record<string, ZoneStateView>;
+  circle: CircleView | null;
   hazards: { id: string; at: number; player: string; station: string | null; message: string; cleared: boolean }[];
   events: { id: string; kind: WorldEventKind; until: number }[];
   drops: { id: string; label: string; until: number; left: number }[];

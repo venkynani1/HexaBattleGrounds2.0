@@ -1,6 +1,7 @@
 import { ITEMS, ITEM_INFO, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { ItemKind, WorldEventKind } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
+import { challengeDue, nameFor, publicName, startChallenge } from './hunt.ts';
 import { newId, pick } from './ids.ts';
 import { lockAfter, maySubmit } from './missions.ts';
 import { makePuzzle, matches, soloPuzzle } from './puzzles.ts';
@@ -31,6 +32,8 @@ export function advanceTimeline(e: Engine): void {
     }
     if (e.clock >= t.finaleAt) beginFinale(e);
   }
+  const due = challengeDue(e);
+  if (due !== null && e.clock >= due) startChallenge(e);
   if (s.status === 'finale' && e.clock >= t.endAt) endMatch(e);
 }
 
@@ -72,6 +75,8 @@ export function endMatch(e: Engine): void {
   s.pauseMessage = '';
   s.events = [];
   s.drops = [];
+  // Positions are for playing with, so nothing of them outlives the match.
+  for (const p of Object.values(s.players)) { p.place = null; p.zoneHitAt = null; }
   const top = e.board().filter((r) => r.rank === 1);
   e.emit({ all: true }, 'ended', top.length ? `Operation complete. ${top.map((r) => r.name).join(' and ')} ${top.length > 1 ? 'share the win' : 'win'}` : 'Operation complete', 'good');
 }
@@ -104,7 +109,7 @@ export function triggerEvent(e: Engine, kind: WorldEventKind, checkpointId?: str
     const station = pick(e.random, choices);
     must(!s.drops.some((d) => d.stationId === station.id), 'already', `${station.label} already has a supply drop`);
     s.drops.push({ id: newId(), stationId: station.id, until, left: s.config.supplyClaims, claimedBy: [] });
-    e.emit({ all: true }, 'supply_drop', `Supply drop at ${station.label}. First ${s.config.supplyClaims} squads to check in collect it`, 'good');
+    e.emit({ all: true }, 'supply_drop', `Supply drop at ${publicName(e, station)}. First ${s.config.supplyClaims} squads to check in collect it`, 'good');
     return `Supply drop sent to ${station.label}`;
   }
   must(!s.events.some((ev) => ev.kind === kind), 'already', `${info.name} is already running`);
@@ -118,7 +123,7 @@ export function claimDrop(e: Engine, p: Player, squad: Squad, dropId: string): u
   must(drop, 'gone', 'That supply drop has gone');
   must(!drop.claimedBy.includes(squad.id), 'already', 'Your squad has already collected this drop');
   must(drop.left > 0, 'gone', 'That supply drop is empty');
-  must(e.presence(p)?.station.id === drop.stationId, 'not_here', `Check in at ${e.station(drop.stationId).label} first`);
+  must(e.presence(p)?.station.id === drop.stationId, 'not_here', `Check in at ${nameFor(e, squad, e.station(drop.stationId))} first`);
   drop.claimedBy.push(squad.id);
   drop.left -= 1;
   const found = [randomItem(e), randomItem(e)].filter((item) => e.giveItem(squad, item));
@@ -154,20 +159,25 @@ function beginFinale(e: Engine): void {
   s.drops = [];
   for (const squad of Object.values(s.squads)) {
     for (const [id, m] of Object.entries(squad.missions)) if (m.status !== 'done') delete squad.missions[id];
-    squad.core = {
-      stage: 'breach', puzzle: makePuzzle({ type: 'vault', difficulty: 2, question: '', answers: [] }, e.random)!,
-      attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
-    };
+    if (!s.config.hunt) openChallenge(e, squad);
   }
   clearClosedPresence(e);
-  e.emit({ all: true }, 'finale', 'The Shadow Core is exposed. Every other zone is closed', 'bad');
+  const text = s.config.hunt ? 'The zone has closed around the Shadow Core. Squads with a pass: walk there and have it scanned' : 'The Shadow Core is exposed. Every other zone is closed';
+  e.emit({ all: true }, 'finale', text, 'bad');
+}
+
+export function openChallenge(e: Engine, squad: Squad): void {
+  squad.core = {
+    stage: 'breach', puzzle: makePuzzle({ type: 'vault', difficulty: 2, question: '', answers: [] }, e.random)!,
+    attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
+  };
 }
 
 export const coreNeeded = (e: Engine, squad: Squad): number => e.minPresent(squad.id, e.state.config.finaleMinPresent);
 
 function atCore(e: Engine, p: Player, squad: Squad) {
   e.requireActive(p);
-  must(e.state.status === 'finale' && squad.core, 'not_finale', 'The Shadow Core is still hidden');
+  must(e.state.status === 'finale' && squad.core, 'not_finale', e.state.status === 'finale' ? 'Your squad is not in the final challenge' : 'The Shadow Core is still hidden');
   const here = e.requirePresence(p);
   must(here.zone.core, 'not_here', 'Check in at the Shadow Core');
   must(squad.core.stage !== 'captured', 'done', 'Your squad has captured the Core');
@@ -204,7 +214,7 @@ export function submitCore(e: Engine, p: Player, squad: Squad, answer: string): 
   core.award = Math.max(Math.min(coreFirst, coreMinimum), coreFirst - coreStep * (core.place - 1));
   e.score(squad, core.award);
   e.emit({ all: true }, 'core.captured', `${squad.name} captured the Shadow Core`, 'warn', { place: core.place, award: core.award });
-  if (Object.values(e.state.squads).every((q) => q.core?.stage === 'captured')) endMatch(e);
+  if (Object.values(e.state.squads).every((q) => (q.core ? q.core.stage === 'captured' : e.state.config.hunt))) endMatch(e);
   return { note: `Core captured. +${core.award}`, correct: true };
 }
 

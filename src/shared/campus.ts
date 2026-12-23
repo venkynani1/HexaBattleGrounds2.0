@@ -40,6 +40,10 @@ export const CheckpointSchema = z.object({
       radiusM: z.number().int().min(25).max(1000),
     })
     .nullable(),
+  /** The number on the poster, which is all that players are told before they find it. */
+  number: z.number().int().min(1).max(999).optional(),
+  /** What The Stalker learns about where it is. */
+  clue: z.string().trim().max(120).optional(),
 });
 export type Checkpoint = z.infer<typeof CheckpointSchema>;
 
@@ -118,6 +122,12 @@ export const CampusSchema = z
       if (!zone) fail(`${cp.label} is not in a zone`, ['checkpoints', i]);
       else if (zone.kind === 'restricted') fail(`${cp.label} is inside the restricted area ${zone.name}`, ['checkpoints', i]);
     });
+    const numbers = new Set<number>();
+    c.checkpoints.forEach((cp, i) => {
+      if (cp.number === undefined) return;
+      if (numbers.has(cp.number)) fail(`Two stations have the number ${cp.number}`, ['checkpoints', i, 'number']);
+      numbers.add(cp.number);
+    });
     const stations = new Set(c.checkpoints.map((cp) => cp.id));
     c.missions.forEach((m, i) => {
       unique(m.id, ['missions', i]);
@@ -136,6 +146,18 @@ export interface ZoneRef { zone: Zone; floor: Floor; building: Building }
 
 export function allZones(campus: Campus): ZoneRef[] {
   return campus.buildings.flatMap((building) => building.floors.flatMap((floor) => floor.zones.map((zone) => ({ zone, floor, building }))));
+}
+
+/** Every station's number. Stations without one take the lowest numbers that are free, in the order they were added. */
+export function stationNumbers(campus: Campus): Map<string, number> {
+  const taken = new Set(campus.checkpoints.flatMap((c) => c.number ?? []));
+  let next = 1;
+  return new Map(campus.checkpoints.map((c) => {
+    if (c.number !== undefined) return [c.id, c.number];
+    while (taken.has(next)) next += 1;
+    taken.add(next);
+    return [c.id, next];
+  }));
 }
 
 /** Everything that would stop a match from working on this campus, in plain words. */

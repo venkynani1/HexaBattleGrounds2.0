@@ -59,6 +59,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.5rem; display: list-i
 .finale .phase > span, .finale .phase strong { color: var(--bad); }
 .who { display: flex; align-items: center; gap: 0.55rem; text-align: right; min-width: 0; }
 .who > span:last-child { order: -1; line-height: 1.15; font-size: 0.9rem; overflow-wrap: anywhere; }
+.who .role-name { margin-right: 0.35rem; }
 .who strong { display: block; font: 700 1.2rem/1.1 var(--display); }
 .vitals strong { font: 700 1.35rem/1 var(--display); min-width: 2.2rem; }
 .vitals .meter { flex: 1; height: 0.75rem; }
@@ -161,14 +162,6 @@ button.sign { border: 0; font: inherit; text-align: left; cursor: pointer; width
 .cover .huge { font-size: 6rem; }
 .recovery { width: min(100%, 26rem); background: rgb(0 0 0 / 0.35); padding: 1rem; border-radius: 8px; text-align: left; }
 
-.camera { position: fixed; inset: 0; z-index: 30; background: #000; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
-.camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.camera > header { position: relative; display: flex; align-items: center; gap: 0.75rem; padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem 1.6rem; background: linear-gradient(rgb(0 0 0 / 0.8), transparent); }
-.camera-foot { position: relative; padding: 2.5rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.7rem; background: linear-gradient(transparent, rgb(0 0 0 / 0.85) 35%); font-weight: 500; }
-.scan-frame { position: absolute; left: 50%; top: 45%; width: min(68vw, 45vh); aspect-ratio: 1; transform: translate(-50%, -50%); --c: var(--sign); background:
-  linear-gradient(var(--c), var(--c)) 0 0 / 25% 6px, linear-gradient(var(--c), var(--c)) 0 0 / 6px 25%, linear-gradient(var(--c), var(--c)) 100% 0 / 25% 6px, linear-gradient(var(--c), var(--c)) 100% 0 / 6px 25%,
-  linear-gradient(var(--c), var(--c)) 0 100% / 25% 6px, linear-gradient(var(--c), var(--c)) 0 100% / 6px 25%, linear-gradient(var(--c), var(--c)) 100% 100% / 25% 6px, linear-gradient(var(--c), var(--c)) 100% 100% / 6px 25%; background-repeat: no-repeat; }
-
 .shooter .overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .overlay polygon { fill: rgb(255 255 255 / 0.12); stroke: #fff; stroke-width: 3; }
 .overlay polygon.on { fill: rgb(255 106 94 / 0.25); stroke: var(--bad); stroke-width: 4; }
@@ -214,3 +207,14 @@ button.sign { border: 0; font: inherit; text-align: left; cursor: pointer; width
 .photo-zoom { display: flex; flex-direction: column; gap: 0.2rem; } .photo-zoom input { width: 100%; height: 2.5rem; accent-color: var(--sign); }
 .memory-card { display: block; width: 100%; height: auto; border-radius: 10px; }
 .memories textarea { min-height: 14rem; line-height: 1.45; font-size: 1rem; }
+
+.location-gate { background: var(--panel); border-left: 6px solid var(--sign); border-radius: 6px; padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.pass-card { background: var(--panel); border-radius: 6px; padding: 0.9rem 1rem; display: flex; align-items: center; gap: 1rem; }
+.pass-card.earned { background: var(--sign); color: var(--sign-ink); align-items: flex-start; flex-wrap: wrap; } .pass-card.in { background: color-mix(in srgb, var(--good) 24%, var(--panel)); }
+.pass-card.earned > .stack { flex: 1 1 12rem; } .pass-qr { flex: 0 0 9.5rem; }
+.zone-line { background: var(--bad-deep); color: #fff; }
+.qr-number { flex: none; min-width: 2.4rem; height: 2.4rem; padding: 0 0.4rem; border-radius: 4px; background: var(--sign); color: var(--sign-ink); display: grid; place-items: center; font: 700 1.4rem/1 var(--display); }
+.rival-count { font-style: normal; font: 700 0.95rem/1.25rem var(--display); background: var(--bad); color: #1b0604; border-radius: 3px; padding: 0 0.35rem; margin-left: 0.4rem; }
+.key { display: inline-block; margin: 0 0.3rem -0.05rem 0.5rem; width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--info); } .key.me { margin-left: 0; background: #fff; } .key.rival { background: var(--bad); border-radius: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.rivals ul { list-style: none; padding: 0; margin: 0.6rem 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.clue-text { display: block; }

@@ -1,6 +1,7 @@
 import { ORDER_INFO } from '../../shared/constants.ts';
 import type { Order } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
+import { knows, nameFor } from './hunt.ts';
 import { matches, normalise, soloPuzzle } from './puzzles.ts';
 import { must } from './state.ts';
 import type { Player, Puzzle, Squad } from './state.ts';
@@ -20,7 +21,7 @@ export function giveOrder(e: Engine, p: Player, squad: Squad, order: Order): unk
   let text = ORDER_INFO[order];
   if (order === 'target') {
     must(squad.marked, 'no_target', 'The Stalker has not marked a target yet');
-    text = `Go to ${e.station(squad.marked).label}`;
+    text = `Go to ${nameFor(e, squad, e.station(squad.marked))}`;
   }
   if (order === 'regroup') text = `Regroup at ${e.requirePresence(p).station.label}`;
   squad.order = { order, text, by: p.name, at: e.clock };
@@ -86,11 +87,13 @@ export function markTarget(e: Engine, p: Player, squad: Squad, stationId: string
     return { note: 'Target cleared' };
   }
   const station = e.station(stationId);
-  must(e.stationOpen(station), 'closed', `${station.label} is closed`);
-  must(squad.marked !== station.id, 'already', `${station.label} is already the target`);
+  must(knows(e, squad, station) || squad.clues?.includes(station.id), 'no_station', 'Find a clue to that QR code first');
+  const name = nameFor(e, squad, station);
+  must(e.stationOpen(station), 'closed', `${name} is closed`);
+  must(squad.marked !== station.id, 'already', `${name} is already the target`);
   squad.marked = station.id;
-  e.emit({ squadId: squad.id }, 'mark', `${p.name} marked ${station.label}`, 'info', { playerId: p.id, stationId });
-  return { note: `${station.label} is marked for the squad` };
+  e.emit({ squadId: squad.id }, 'mark', `${p.name} marked ${name}`, 'info', { playerId: p.id, stationId });
+  return { note: `${name} is marked for the squad` };
 }
 
 /* ---------- The Hacker: past the lock after a wrong answer ---------- */

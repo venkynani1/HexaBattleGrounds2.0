@@ -26,6 +26,7 @@ export function shuffle<T>(r: Random, list: readonly T[]): T[] {
 export const STATION_PREFIX = 'OSC1:';
 export const TAG_PREFIX = 'OST1:';
 export const LIVE_PREFIX = 'OSL1:';
+export const PASS_PREFIX = 'OSP1:';
 
 /** Accepts either the full QR text or the short code printed under it. */
 export function stripPrefix(text: string, prefix: string): string {

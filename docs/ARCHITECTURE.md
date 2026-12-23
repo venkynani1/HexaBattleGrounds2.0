@@ -46,7 +46,7 @@ test, and unlike jsQR it is still maintained.
 | --- | --- |
 | Station QR scan | Main proof. Lasts five minutes. A photographed station code still works, so stations need occasional supervision. |
 | Minimum time between stations | Stops one phone from replaying a folder of photos quickly, and removes any reason to run. |
-| Phone location, outdoors only | Opt-in and never required. A clear mismatch is refused and reported to the host. The coordinates are not stored. |
+| Phone location, outdoors only | A clear mismatch with a scan is refused and reported to the host. In the live location game it also places the player on the map. Phones can lie about it, so it never replaces a scan. Coordinates are not stored. |
 | Live target badge | Signed by the server and replaced every 15 seconds. |
 | Printed target badge | Fixed code. Photos of it work, but only while its owner is checked in at the same zone as the shooter. |
 

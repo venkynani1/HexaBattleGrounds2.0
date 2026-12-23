@@ -24,8 +24,8 @@ const IDENTITIES: Record<Role, RoleInfo> = {
   },
   scout: {
     name: 'The Stalker', category: 'Scout and intelligence', line: 'Knows what is happening before you do.',
-    duties: ['Track rival squads', 'Find hidden missions', 'Lead the squad to its next target'],
-    abilities: ['Rival pulse', 'Mission intel', 'Mark a target'],
+    duties: ['Track rival squads', 'Find hidden QR codes', 'Lead the squad to its next target'],
+    abilities: ['QR pulse', 'Mission intel', 'Mark a target'],
   },
   decoder: {
     name: 'The Hacker', category: 'Puzzle specialist', line: 'The brain behind the operation.',

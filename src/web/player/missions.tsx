@@ -7,6 +7,7 @@ import { useMatchNow } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
 import { Button, Countdown } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { PassCard } from './hunt.tsx';
 import { send } from './store.ts';
 
 /** One answer box for every kind of puzzle. */
@@ -55,6 +56,7 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
   }
   return (
     <div className="stack loose">
+      <PassCard view={view} />
       {core && <Core core={core} view={view} onScan={onScan} />}
       {broadcast?.broadcast && !broadcast.broadcast.solved && (
         <section className="mission event">
@@ -72,9 +74,9 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
         </section>
       ))}
       {missions.map((m) => <Mission key={m.id} m={m} view={view} />)}
-      {!core && missions.length === 0 && !broadcast && (
-        me.presence ? <Empty title="Nothing left here" text="This station has no missions for your squad. Pick another one on the map." />
-          : <Empty title="No missions yet" text="Missions belong to stations. Walk to one and scan its QR code." action={<Button onClick={onScan}><Icon name="scan" />Scan a station</Button>} />
+      {!core && missions.length === 0 && !broadcast && match.status !== 'finale' && (
+        me.presence ? <Empty title="Nothing left here" text={match.config.hunt ? 'This QR code has nothing more for your squad. Go and find another one.' : 'This station has no missions for your squad. Pick another one on the map.'} />
+          : <Empty title="No missions yet" text={match.config.hunt ? 'QR codes are hidden around the site. Find one, scan it and solve what it holds. The Stalker can get clues.' : 'Missions belong to stations. Walk to one and scan its QR code.'} action={<Button onClick={onScan}><Icon name="scan" />Scan a station</Button>} />
       )}
     </div>
   );

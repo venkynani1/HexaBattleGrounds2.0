@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 /** Each spec gets a server of its own, so they can run side by side. */
-const specs = { match: 3210, editor: 3211 };
+const specs = { match: 3210, editor: 3211, hunt: 3212 };
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 180_000,

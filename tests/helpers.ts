@@ -26,9 +26,10 @@ export type Note = { note: string; correct?: boolean };
 export class World {
   now = 1_800_000_000_000;
   engine: Engine;
+  /** Classic rules unless a test asks for the live location game with `hunt: true`. */
   constructor(config: GameConfigInput = {}, seed = 7) {
     const campus = sampleCampus();
-    this.engine = new Engine(createMatch(GameConfigSchema.parse({ ...defaultConfig(), ...config })), {
+    this.engine = new Engine(createMatch(GameConfigSchema.parse({ ...defaultConfig(), hunt: false, ...config })), {
       campus,
       stationCodes: Object.fromEntries(campus.checkpoints.map((c, i) => [c.id, `STATN${String(i + 2).padStart(3, '2')}`])),
       badgeTags: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`TAG${String(i + 1).padStart(5, '2')}`, i + 1])),

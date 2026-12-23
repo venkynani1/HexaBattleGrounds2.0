@@ -6,11 +6,12 @@ Checked on 22 and 23 December 2026, on one Linux machine.
 
 | Check | Result |
 | --- | --- |
-| Rules, puzzles, scoring, views, permissions, server and database | 119 tests pass. The server tests also pass on PostgreSQL 16. |
+| Rules, puzzles, scoring, views, permissions, server and database | 140 tests pass. The server tests also pass on PostgreSQL 16. |
 | Two servers sharing one match: roles, squads across both, seats claimed at once, repeated commands, a server that vanishes, a failed save | 11 tests pass, on both databases |
 | Browser: one host and eight phones play a whole match | Passes in Chromium. The camera picture is generated, but goes through the real QR reader. |
+| Browser: the live location game with six phones: location refused and excused, rivals moving, a clue, a pass scanned by the host's camera, a final for one squad | Passes in Chromium with made-up positions |
 | Browser: build a campus, upload a plan, make missions, print | Passes in Chromium |
-| 100 simulated players for 60 seconds, PostgreSQL | 2,789 actions, 99% answered within 10 ms, no drops or failed saves |
+| 100 simulated players for 60 seconds, built-in database, live location on | 2,982 actions, 99% answered within 23 ms, no drops or failed saves, all 100 on every phone's map, about 20 MB per phone and hour |
 | The same 100 players over two servers, each phone reconnecting every 15 seconds | 2,128 actions, 99% answered within 53 ms, 300 reconnections, none dropped |
 | Server killed and restarted | A finished match was intact. A separate test resumes a running match after a normal stop. |
 
@@ -19,6 +20,7 @@ The simulated players ran on the same machine as the server. This says the serve
 ## Not checked yet
 
 - Real Android phones and iPhones, their cameras, and Safari.
+- Real positions: how exact phones are around your buildings, and the zone and map with people walking.
 - Taking the squad selfie with a real phone camera, and what LinkedIn does with the shared post and pictures.
 - Badge and poster scanning distance, in real light and while people move.
 - Campus Wi-Fi or mobile data, and movement between access points.

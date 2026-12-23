@@ -7,8 +7,10 @@ import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import { Badge } from './badge.tsx';
 import { CampusMap } from './campus-map.tsx';
+import { LocationGate } from './hunt.tsx';
+import { currentPosition } from './location.ts';
 import { Missions } from './missions.tsx';
-import { Scanner } from './scanner.tsx';
+import { Scanner } from '../ui/scanner.tsx';
 import { Board } from './scores.tsx';
 import { Shooter } from './shooter.tsx';
 import { SquadTab } from './squad.tsx';
@@ -25,17 +27,6 @@ const TABS: { id: Tab; name: string; icon: IconName }[] = [
   { id: 'map', name: 'Map', icon: 'map' }, { id: 'missions', name: 'Missions', icon: 'mission' },
   { id: 'squad', name: 'Squad', icon: 'squad' }, { id: 'scores', name: 'Scores', icon: 'rank' },
 ];
-
-/** The phone's own position, if the player has switched that on. Asked for only at the moment of a scan. */
-function currentPosition(): Promise<{ lat: number; lng: number; accuracyM: number } | undefined> {
-  if (localStorage.getItem('os.location') !== '1' || !navigator.geolocation) return Promise.resolve(undefined);
-  return new Promise((done) => {
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => done({ lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy }),
-      () => done(undefined), { enableHighAccuracy: true, timeout: 4_000, maximumAge: 15_000 },
-    );
-  });
-}
 
 export function Game({ view, campus }: { view: PlayerView; campus: CampusView }) {
   const { match, squad } = view;
@@ -60,6 +51,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
     <div className="game">
       <Hud view={view} />
       <main className="tab-body">
+        {view.me.mustShare && <LocationGate view={view} />}
         {tab === 'map' && <CampusMap view={view} campus={campus} />}
         {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} />}
         {tab === 'squad' && <SquadTab view={view} campus={campus} />}
@@ -95,7 +87,7 @@ function RoleAction({ view, onShoot, onSquad, onMissions }: { view: PlayerView; 
     case 'gunner': return <Button className="role-action role-gunner" onClick={onSquad}><Icon name="gunner" />Command</Button>;
     case 'scout': return (
       <Button className="role-action role-scout" disabled={me.pulseAt > now || view.match.status === 'deploy'} onClick={() => send({ type: 'pulse' })}>
-        <Icon name="pulse" />{me.pulseAt > now ? <Countdown to={me.pulseAt} /> : 'Pulse'}
+        <Icon name="pulse" />{me.pulseAt > now ? <Countdown to={me.pulseAt} /> : view.match.config.hunt ? 'Find QR' : 'Pulse'}
       </Button>
     );
     case 'decoder': return <Button className="role-action role-decoder" onClick={onMissions}><Icon name="decoder" />Decode</Button>;
@@ -112,7 +104,7 @@ function Hud({ view }: { view: PlayerView }) {
     <header className={`hud ${match.status}`}>
       <div className="row apart">
         <div className="phase"><span>{phase.name}</span><strong><Countdown to={phase.to} /></strong></div>
-        <div className={`who role-${me.role}`}><span className="role-mark"><Icon name={me.role} label={ROLE_INFO[me.role].name} /></span><span><b className="role-name">{ROLE_INFO[me.role].name}</b>{squad.name}<strong className="tabular">{squad.score} pts</strong></span></div>
+        <div className={`who role-${me.role}`}><span className="role-mark"><Icon name={me.role} label={ROLE_INFO[me.role].name} /></span><span><b className="role-name">{ROLE_INFO[me.role].name}</b>{squad.name}<strong className="tabular">{squad.score} pts{squad.pass && !squad.pass.code && ` · QR ${squad.pass.solved}/${squad.pass.needed}`}{squad.pass?.code && ' · Pass'}</strong></span></div>
       </div>
       <div className="row vitals">
         <strong className="tabular">{me.hp}</strong>
@@ -123,6 +115,7 @@ function Hud({ view }: { view: PlayerView }) {
         {me.presence ? <>At <strong>{me.presence.label}</strong><span>check-in lasts <Countdown to={me.presence.until} /></span></> : <>Not checked in<span>scan a station</span></>}
       </p>
       {squad.order && now < squad.order.at + ORDER_SHOWN_MS && <p className="alert-line order-line"><Icon name="gunner" size={18} />{squad.order.by}: {squad.order.text}</p>}
+      {me.zoneHitAt !== null && <p className="alert-line zone-line" role="alert"><Icon name="warning" size={18} />Outside the zone. You lose {match.config.zoneDamage} HP in <Countdown to={me.zoneHitAt} />. Walk to an open zone and scan there.</p>}
       {match.nextRing?.warned && <p className="alert-line"><Icon name="warning" size={18} />Zone shrinks in <Countdown to={match.nextRing.at} />. The map shows what closes.</p>}
       {running.map((e) => <p key={e.id} className="alert-line event-line">{WORLD_EVENT_INFO[e.kind].name}: {e.text} <Countdown to={e.until} /></p>)}
     </header>

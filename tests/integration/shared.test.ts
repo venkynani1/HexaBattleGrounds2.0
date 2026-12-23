@@ -25,7 +25,7 @@ beforeAll(async () => {
   [a, b] = await Promise.all([startServer(db, now, shared), startServer(db, now, shared)]);
   host = await new HostClient(a.url).login();
   await host.call('PUT', '/api/host/campus', { campus: sampleCampus(), revision: 0 });
-  await host.command({ type: 'config', config: { ...practiceConfig(), minTravelSec: 0, eventEverySec: 1800 } });
+  await host.command({ type: 'config', config: { ...practiceConfig(), hunt: false, minTravelSec: 0, eventEverySec: 1800 } });
 });
 afterAll(async () => {
   for (const p of Object.values(phones)) p.socket.disconnect();

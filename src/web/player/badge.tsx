@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { BadgeResult, PlayerView } from '../../shared/protocol.ts';
 import { Button, Qr } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Scanner } from './scanner.tsx';
+import { Scanner } from '../ui/scanner.tsx';
 import { send } from './store.ts';
 
 export function Badge({ view, onClose }: { view: PlayerView; onClose: () => void }) {

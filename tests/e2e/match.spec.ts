@@ -26,7 +26,7 @@ async function phone(browser: Browser, who: string, ios: boolean): Promise<Page>
 const clue = async (page: Page, title: string) => (await page.locator('.mission', { hasText: title }).locator('.clues strong').allInnerTexts()).join(' ');
 
 // Driving nine browsers at once takes a while, most of it in the pages and not the game.
-test('two squads play a whole match, from sign-up to results', async ({ browser }) => {
+test('two squads play a whole match by the classic rules, from sign-up to results', async ({ browser }) => {
   const hostContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const host = await hostContext.newPage();
   watch(host, 'host');
@@ -48,6 +48,8 @@ test('two squads play a whole match, from sign-up to results', async ({ browser 
     await host.getByRole('button', { name: 'Rules' }).click();
     await host.getByRole('button', { name: 'Practice defaults' }).click();
     await host.getByLabel('Deployment seconds').fill('60');
+    // tests/e2e/hunt.spec.ts plays the live location game.
+    await host.getByLabel(/^Live location game/).uncheck();
     await host.getByLabel('Knockout seconds').fill('15');
     await host.getByRole('button', { name: 'Save rules' }).click();
     await expect(host.getByText('Rules saved')).toBeVisible();

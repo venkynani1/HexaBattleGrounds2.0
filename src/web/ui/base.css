@@ -121,3 +121,16 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 .role-figure .glow { fill: var(--role); opacity: 0.16; }
 .role-figure .rings circle { fill: none; stroke: var(--role); stroke-width: 1.5; opacity: 0.45; }
 .role-figure .code path { stroke: var(--role); stroke-width: 4; opacity: 0.35; } .role-figure .ink { fill: none; stroke: #14181b; stroke-width: 2.5; }
+
+.camera { position: fixed; inset: 0; z-index: 30; background: #000; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+.camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.camera > header { position: relative; display: flex; align-items: center; gap: 0.75rem; padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem 1.6rem; background: linear-gradient(rgb(0 0 0 / 0.8), transparent); }
+.camera-foot { position: relative; padding: 2.5rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.7rem; background: linear-gradient(transparent, rgb(0 0 0 / 0.85) 35%); font-weight: 500; }
+.scan-frame { position: absolute; left: 50%; top: 45%; width: min(68vw, 45vh); aspect-ratio: 1; transform: translate(-50%, -50%); --c: var(--sign); background:
+  linear-gradient(var(--c), var(--c)) 0 0 / 25% 6px, linear-gradient(var(--c), var(--c)) 0 0 / 6px 25%, linear-gradient(var(--c), var(--c)) 100% 0 / 25% 6px, linear-gradient(var(--c), var(--c)) 100% 0 / 6px 25%,
+  linear-gradient(var(--c), var(--c)) 0 100% / 25% 6px, linear-gradient(var(--c), var(--c)) 0 100% / 6px 25%, linear-gradient(var(--c), var(--c)) 100% 100% / 25% 6px, linear-gradient(var(--c), var(--c)) 100% 100% / 6px 25%; background-repeat: no-repeat; }
+
+.safe-circle .outside { fill: rgb(196 40 28 / 0.2); } .safe-circle .edge { fill: none; stroke: #fff; stroke-width: 5; } .safe-circle .next { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 14 12; opacity: 0.6; } .safe-circle .next.soon { stroke: var(--alert); stroke-width: 5; opacity: 1; }
+.person { transition: transform 0.8s ease-out; } .person .dot { fill: var(--info); stroke: #0e1113; stroke-width: 2.5; } .person.me .dot { fill: #fff; } .person.rival .dot { fill: var(--bad); }
+.person.rival text { fill: #ffb3ad; } .person.old { opacity: 0.55; } .person.down .dot { fill: #69747b; }
+.person .ping { fill: none; stroke: #fff; stroke-width: 3; animation: ping 1.8s ease-out infinite; }

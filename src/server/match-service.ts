@@ -1,7 +1,7 @@
 import type { Campus } from '../shared/campus.ts';
 import { GameConfigSchema, defaultConfig } from '../shared/config.ts';
 import type { GameConfig } from '../shared/config.ts';
-import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PlayerCommand, PlayerView } from '../shared/protocol.ts';
+import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PersonRow, PlayerCommand, PlayerView } from '../shared/protocol.ts';
 import type { Repo } from './db/repo.ts';
 import { createMatch, Engine, newPlayer, newSquad } from './engine/engine.ts';
 import { newId, newSecret } from './engine/ids.ts';
@@ -9,12 +9,15 @@ import { checkPhotographer, clearPhoto, setPhoto } from './engine/photo.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
 import { campusView, hostView, playerView } from './engine/view.ts';
+import { people } from './engine/hunt.ts';
 import { describeError } from './errors.ts';
 
 export interface PlayerLink {
   view(patch: Partial<PlayerView>): void;
   campus(campus: CampusView): void;
   board(rows: BoardRow[]): void;
+  /** Positions that changed. `all` replaces everything the phone had. */
+  people(rows: PersonRow[], all: boolean): void;
   notice(notice: Notice): void;
   close(reason: 'replaced' | 'removed' | 'new_match'): void;
   /** Hangs up in a way that makes the phone connect again. */
@@ -29,6 +32,8 @@ export const PUSH_DELAY_MS = 200;
 const SAVE_DELAY_MS = 2_000;
 const TICK_MS = 1_000;
 const BOARD_EVERY_MS = 2_000;
+/** With a hundred players, sending every step to every phone would eat their data plans. */
+const PEOPLE_EVERY_MS = 3_000;
 /** After a longer outage than this, people have probably wandered off. The host decides when to go on. */
 export const AUTO_RESUME_MS = 5 * 60_000;
 
@@ -43,7 +48,7 @@ export function nextMatch(old: MatchState, rules: GameConfig, keepSquads: boolea
   for (const squad of Object.values(old.squads)) next.state.squads[squad.id] = { ...newSquad(squad.name, squad.number!), id: squad.id, code: squad.code, photo: squad.photo ?? null };
   for (const p of Object.values(old.players)) {
     next.state.players[p.id] = {
-      ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, online: p.online, offlineSince: p.online ? null : 0,
+      ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, sharing: p.sharing, excused: p.excused, online: p.online, offlineSince: p.online ? null : 0,
     };
   }
   next.state.code = old.code;
@@ -68,6 +73,9 @@ export class MatchService {
   protected lastBoard = '';
   protected lastBoardAt = 0;
   protected boardTimer: NodeJS.Timeout | null = null;
+  protected sentPeople = new Map<string, string>();
+  protected lastPeopleAt = 0;
+  protected peopleTimer: NodeJS.Timeout | null = null;
   protected noticeId = 0;
   protected results: MatchResults | null = null;
   readonly metrics = { commands: 0, rejected: 0, pushes: 0, pushMsMax: 0, pushMsTotal: 0, saves: 0, saveErrors: 0, saveMsMax: 0 };
@@ -100,7 +108,7 @@ export class MatchService {
 
   async stop(): Promise<void> {
     if (this.tickTimer) clearInterval(this.tickTimer);
-    for (const t of [this.pushTimer, this.saveTimer, this.boardTimer]) if (t) clearTimeout(t);
+    for (const t of [this.pushTimer, this.saveTimer, this.boardTimer, this.peopleTimer]) if (t) clearTimeout(t);
     this.saveTimer = null;
     this.dirty = true;
     await this.save();
@@ -175,6 +183,8 @@ export class MatchService {
     const ack = this.answer(() => this.engine.command(playerId, command, this.now()));
     if (ack.ok && command.type === 'leave') this.dropConnection(playerId, 'removed');
     this.changed();
+    // A position is never worth repeating, and must not push out answers that are.
+    if (command.type === 'locate') return ack;
     memory.set(cid, ack);
     if (memory.size > REMEMBERED) memory.delete(memory.keys().next().value!);
     return ack;
@@ -269,6 +279,7 @@ export class MatchService {
     this.engine.setOnline(playerId, true);
     link.campus(campusView(this.engine));
     link.board(this.engine.board());
+    link.people(people(this.engine), true);
     this.sendView(playerId, connection);
     this.changed();
   }
@@ -343,6 +354,7 @@ export class MatchService {
       for (const h of this.hosts) h.view(view);
     }
     this.pushBoard();
+    this.pushPeople();
     const took = performance.now() - began;
     this.metrics.pushes += 1;
     this.metrics.pushMsTotal += took;
@@ -378,6 +390,30 @@ export class MatchService {
     this.lastBoard = text;
     this.lastBoardAt = this.now();
     for (const c of this.players.values()) c.link.board(rows);
+  }
+
+  protected pushPeople(): void {
+    const wait = this.lastPeopleAt + PEOPLE_EVERY_MS - this.now();
+    if (wait > 0) {
+      this.peopleTimer ??= setTimeout(() => { this.peopleTimer = null; this.pushPeople(); }, wait);
+      return;
+    }
+    const now = people(this.engine);
+    const changed = now.filter((row) => {
+      const text = JSON.stringify(row);
+      if (this.sentPeople.get(row.id) === text) return false;
+      this.sentPeople.set(row.id, text);
+      return true;
+    });
+    const here = new Set(now.map((row) => row.id));
+    for (const id of this.sentPeople.keys()) {
+      if (here.has(id)) continue;
+      this.sentPeople.delete(id);
+      changed.push({ id, name: '', squadId: '', squad: 0, down: false, place: null });
+    }
+    if (changed.length === 0) return;
+    this.lastPeopleAt = this.now();
+    for (const c of this.players.values()) c.link.people(changed, false);
   }
 
   /* ---------- Saving ---------- */

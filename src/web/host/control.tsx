@@ -7,6 +7,10 @@ import { formatTime, useMatchNow } from '../lib/clock.ts';
 import { Button, Countdown, Qr } from '../ui/common.tsx';
 import { FloorMap } from '../ui/map.tsx';
 import { ConfirmButton } from './confirm.tsx';
+import { People, ZoneCircle } from '../ui/people.tsx';
+import type { MapPerson } from '../ui/people.tsx';
+import { stationNumbers } from '../../shared/campus.ts';
+import { Passes } from './passes.tsx';
 import { useCampus } from './campus-store.ts';
 import { act, command, useHost } from './store.ts';
 
@@ -22,6 +26,7 @@ export function Control({ view }: { view: HostView }) {
           </section>
         ))}
         {match.status === 'lobby' ? <Lobby view={view} /> : match.status === 'ended' ? <Ended view={view} /> : <Running view={view} />}
+        <Passes view={view} />
         <LiveMap view={view} />
       </div>
       <aside className="stack loose">
@@ -45,7 +50,7 @@ function Lobby({ view }: { view: HostView }) {
         <p className="soft">Match code</p>
         <p className="match-code">{match.code}</p>
         <p className="small soft">Players scan the code or open {joinUrl}</p>
-        <p><strong>{players.length}</strong> players in <strong>{squads.length}</strong> squads. {players.filter((p) => p.ready).length} ready, {players.filter((p) => p.online).length} online.</p>
+        <p><strong>{players.length}</strong> players in <strong>{squads.length}</strong> squads. {players.filter((p) => p.ready).length} ready, {players.filter((p) => p.online).length} online{config.hunt && `, ${players.filter((p) => p.sharing).length} sharing location`}.</p>
         {problems.length > 0 && <ul className="problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="row wrap">
           <ConfirmButton kind="main" label="Start deployment" title="Start the match?" confirm="Start" disabled={problems.length > 0} onConfirm={() => command({ type: 'start' })}>
@@ -82,7 +87,7 @@ function Running({ view }: { view: HostView }) {
       <p className="small soft">{match.ringsClosed} of {match.config.ringPercents.length} zone closures done.{match.nextRing && <> Next in <Countdown to={match.nextRing.at} />.</>} Match ends in <Countdown to={match.endAt} />.</p>
       <div className="row wrap">
         {match.status === 'deploy' && <ConfirmButton label="Go live now" title="End deployment early?" confirm="Go live" disabled={clock.paused} onConfirm={() => command({ type: 'skipDeployment' })}><p>Play starts now and keeps its full length. Do this only when everyone is in position.</p></ConfirmButton>}
-        {match.status === 'live' && <ConfirmButton label="Start finale now" title="Start the finale early?" confirm="Start finale" disabled={clock.paused} onConfirm={() => command({ type: 'startFinale' })}><p>Every zone except the Shadow Core closes at once.</p></ConfirmButton>}
+        {match.status === 'live' && <ConfirmButton label="Start finale now" title="Start the finale early?" confirm="Start finale" disabled={clock.paused} onConfirm={() => command({ type: 'startFinale' })}><p>Every zone except the Shadow Core closes at once.{match.config.hunt && ' Squads with a pass gather there, and you scan them in before the final challenge starts.'}</p></ConfirmButton>}
         <ConfirmButton kind="danger" label="End match" title="End the match for everyone?" confirm="End match" onConfirm={() => command({ type: 'end' })}><p>Scores are final as they stand. This cannot be undone.</p></ConfirmButton>
       </div>
       {match.status === 'live' && (
@@ -150,6 +155,7 @@ function Feed() {
 
 function LiveMap({ view }: { view: HostView }) {
   const { campus } = useCampus();
+  const now = useMatchNow();
   const [floorId, setFloorId] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   if (!campus?.buildings.length) return null;
@@ -157,6 +163,10 @@ function LiveMap({ view }: { view: HostView }) {
   const { f: floor } = floors.find((x) => x.f.id === floorId) ?? floors[0]!;
   const states = new Map(view.stations.map((s) => [s.id, s]));
   const crowd = (id: string) => floors.find((x) => x.f.id === id)!.f.zones.reduce((n, z) => n + view.stations.filter((s) => s.zoneId === z.id).reduce((a, s) => a + s.players, 0), 0);
+  const { hunt } = view.match.config;
+  const numbers = stationNumbers(campus);
+  const markers: MapPerson[] = view.players.flatMap((p) => (p.place ? [{ id: p.id, label: p.name, kind: p.outside ? 'rival' as const : 'mate' as const, down: p.hp <= 0, place: p.place }] : []));
+  const outside = view.players.filter((p) => p.outside);
   const station = picked ? states.get(picked) : undefined;
   return (
     <section className="stack">
@@ -165,9 +175,12 @@ function LiveMap({ view }: { view: HostView }) {
         floor={floor}
         zoneClass={(z) => (z.kind === 'restricted' ? 'restricted' : view.zones[z.id]?.open === false ? 'closed' : view.match.nextRing?.warned && view.zones[z.id]?.closesAt === view.match.nextRing.at ? 'soon' : z.core ? 'core' : '')}
         zoneNote={(z) => (z.kind === 'restricted' ? 'No entry' : `${view.stations.filter((s) => s.zoneId === z.id).reduce((a, s) => a + s.players, 0)} players`)}
-        stations={campus.checkpoints.filter((c) => floor.zones.some((z) => z.id === c.zoneId)).map((c) => ({ id: c.id, label: `${c.label} (${states.get(c.id)?.players ?? 0})`, position: c.position, open: states.get(c.id)?.open ?? false, kind: picked === c.id ? 'selected' : 'plain', drop: view.drops.some((d) => d.label === c.label) }))}
+        stations={campus.checkpoints.filter((c) => floor.zones.some((z) => z.id === c.zoneId)).map((c) => ({ id: c.id, label: `${hunt ? `${numbers.get(c.id)} · ` : ''}${c.label} (${states.get(c.id)?.players ?? 0})`, position: c.position, open: states.get(c.id)?.open ?? false, kind: picked === c.id ? 'selected' : 'plain', drop: view.drops.some((d) => d.label === c.label) }))}
         onStation={setPicked}
-      />
+      >
+        {hunt && <><ZoneCircle floor={floor} circle={view.circle} soon={view.match.nextRing?.warned ?? false} /><People floor={floor} people={markers} now={now} /></>}
+      </FloorMap>
+      {hunt && outside.length > 0 && <p className="small warn">Outside the zone and losing health: {outside.map((p) => p.name).join(', ')}.</p>}
       {station && (
         <div className="row wrap">
           <strong className="grow">{station.label}: {station.players} here{view.match.status !== 'lobby' && `, ${station.open ? 'open' : 'closed'}`}</strong>

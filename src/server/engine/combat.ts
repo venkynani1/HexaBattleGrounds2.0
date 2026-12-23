@@ -1,6 +1,7 @@
 import { SHOOTER } from '../../shared/constants.ts';
 import type { FireResult } from '../../shared/protocol.ts';
 import type { Engine } from './engine.ts';
+import { clue } from './hunt.ts';
 import { LIVE_PREFIX, readLiveBadge, stripPrefix, TAG_PREFIX } from './ids.ts';
 import { matches, soloPuzzle } from './puzzles.ts';
 import { must } from './state.ts';
@@ -69,12 +70,16 @@ function findTarget(e: Engine, badge: string): { target: Player } | { reason: st
   return target ? { target } : { reason: 'Nobody has linked that badge' };
 }
 
-function knockOut(e: Engine, p: Player, squad: Squad, target: Player): void {
-  const { config, knockoutLog } = e.state;
+export function fallDown(e: Engine, target: Player): void {
   const puzzle = soloPuzzle(e.random, false);
-  target.recoverAt = e.clock + config.recoverySec * 1000;
+  target.recoverAt = e.clock + e.state.config.recoverySec * 1000;
   target.recovery = { ...puzzle, retryAt: 0, used: false };
   target.stats.downs += 1;
+}
+
+function knockOut(e: Engine, p: Player, squad: Squad, target: Player): void {
+  const { config, knockoutLog } = e.state;
+  fallDown(e, target);
   p.stats.knockouts += 1;
   squad.knockouts += 1;
   const key = `${squad.id}:${target.id}`;
@@ -176,6 +181,8 @@ export function pulse(e: Engine, p: Player, squad: Squad): unknown {
   e.requireActive(p);
   must(!e.state.events.some((ev) => ev.kind === 'blackout' && ev.until > e.clock), 'jammed', 'A signal blackout is jamming your pulse');
   must(p.pulseAt <= e.clock, 'cooldown', 'The pulse is recharging');
+  // With every rival on the map already, the pulse finds QR codes instead.
+  if (e.state.config.hunt) return clue(e, p, squad);
   const counts = new Map<string, number>();
   for (const other of Object.values(e.state.players)) {
     if (other.squadId === squad.id || other.hp <= 0) continue;

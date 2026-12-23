@@ -4,9 +4,10 @@ import type { PlayerView } from '../../shared/protocol.ts';
 import { Button, Qr, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { squadNumber } from '../lib/names.ts';
+import { LocationGate } from './hunt.tsx';
 import { Formation } from './roles.tsx';
 import { SquadPhoto } from './photo.tsx';
-import { Scanner } from './scanner.tsx';
+import { Scanner } from '../ui/scanner.tsx';
 import { send, useStore } from './store.ts';
 
 export function Lobby({ view }: { view: PlayerView }) {
@@ -40,6 +41,8 @@ export function Lobby({ view }: { view: PlayerView }) {
 
       <SquadPhoto view={view} />
 
+      <LocationGate view={view} />
+
       {missing.length > 0 && (
         <section className="invite">
           <div className="grow stack">
@@ -59,7 +62,7 @@ export function Lobby({ view }: { view: PlayerView }) {
       )}
 
       <div className="stack">
-        <Button kind={me.ready ? 'quiet' : 'main'} onClick={() => send({ type: 'ready', ready: !me.ready })}>{me.ready ? 'I’m not ready' : 'I’m ready'}</Button>
+        <Button kind={me.ready ? 'quiet' : 'main'} disabled={!me.ready && me.mustShare && !me.sharing} onClick={() => send({ type: 'ready', ready: !me.ready })}>{me.ready ? 'I’m not ready' : me.mustShare && !me.sharing ? 'Turn on location first' : 'I’m ready'}</Button>
         <p className="small soft centre-text">{board.length} {board.length === 1 ? 'squad' : 'squads'} in the lobby. The Game Master starts the match.</p>
         <Button kind="quiet" onClick={() => setLeaving(true)}>Leave squad</Button>
       </div>

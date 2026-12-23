@@ -12,6 +12,22 @@ export const GameConfigSchema = z
     allowIncompleteSquads: z.boolean().default(false),
     lateJoin: z.boolean().default(true),
 
+    /**
+     * The live location game: everyone's position is on the map, QR spots are not, being outside the zone costs
+     * health, and only squads with a scanned pass play the final challenge.
+     */
+    hunt: z.boolean().default(true),
+    /** Players must share their location to get ready and to scan. The Game Master can excuse individuals. */
+    locationRequired: z.boolean().default(true),
+    /** How many different QR codes a squad must solve to earn the pass. */
+    passQrs: int(1, 30, 7),
+    /** Health lost outside the zone, how often, and how long after the zone has closed it starts. */
+    zoneDamage: int(0, 50, 5),
+    zoneEverySec: int(10, 300, 30),
+    zoneGraceSec: int(0, 600, 60),
+    /** Time to gather at the Core and have passes scanned before the final challenge starts for everyone at once. */
+    gatherSec: int(0, 900, 180),
+
     maxHp: int(50, 200, 100),
     ammo: int(1, 30, 8),
     reloadSec: int(1, 15, 4),
@@ -93,4 +109,5 @@ export const practiceConfig = (): GameConfig =>
     ringWarningSec: 60,
     eventEverySec: 150,
     eventLengthSec: 90,
+    gatherSec: 45,
   });

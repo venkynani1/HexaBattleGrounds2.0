@@ -56,6 +56,10 @@ export interface Squad {
   order?: { order: Order; text: string; by: string; at: number } | null;
   marked?: string | null;
   photo?: { id: string; by: string } | null;
+  /** Earned by solving enough QR codes. Scanned by the Game Master at the Core. */
+  pass?: { code: string; scanned: boolean } | null;
+  /** Stations The Stalker has had a clue about. */
+  clues?: string[];
   support?: { puzzle: { prompt: string; answer: string } | null; retryAt: number; readyAt: number };
 }
 
@@ -86,7 +90,15 @@ export interface Player {
   badScans: number;
   scanLockedUntil: number;
   stats: PlayerStats;
+  /* The live location game. Only the latest place is held, never coordinates, and it is wiped when the match ends. */
+  sharing?: boolean;
+  excused?: boolean;
+  place?: Place | null;
+  zoneHitAt?: number | null;
 }
+
+/** `slack` is how far off it may be, in map units. */
+export interface Place { floorId: string; zoneId: string | null; x: number; y: number; at: number; gps: boolean; slack: number }
 
 export interface Timeline {
   liveAt: number;
@@ -117,6 +129,8 @@ export interface MatchState {
   nextEventAt: number;
   drops: { id: string; stationId: string; until: number; left: number; claimedBy: string[] }[];
   captures: number;
+  /** When the final challenge opened, in the live location game. */
+  challengeAt?: number | null;
   knockoutLog: Record<string, number>;
   hazards: { id: string; at: number; playerId: string; player: string; station: string | null; message: string; cleared: boolean }[];
 }

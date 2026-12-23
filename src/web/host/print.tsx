@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { stationNumbers } from '../../shared/campus.ts';
 import type { HostView } from '../../shared/protocol.ts';
 import { api } from '../lib/api.ts';
 import { Button, Qr } from '../ui/common.tsx';
@@ -16,6 +17,7 @@ export function Print({ view }: { view: HostView }) {
   const [count, setCount] = useState(40);
   const [badges, setBadges] = useState<{ prefix: string; badges: { code: string; number: number }[] } | null>(null);
   if (!campus) return <p>Loading…</p>;
+  const numbers = stationNumbers(campus);
   const stations = campus.checkpoints.filter((c) => c.enabled && codes?.[c.id]);
   const place = (zoneId: string) => campus.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones.map((z) => ({ id: z.id, text: `${b.name}, ${f.name}`, sign: b.code })))).find((z) => z.id === zoneId);
   const pages = what === 'stations' ? Math.ceil(stations.length / perPage) : what === 'badges' ? Math.ceil((badges?.badges.length ?? 0) / 8) : 1;
@@ -56,7 +58,7 @@ export function Print({ view }: { view: HostView }) {
           const at = place(s.zoneId);
           return (
             <article key={s.id}>
-              <header><b>{at?.sign}</b><div><h2>{s.label}</h2><p>{at?.text}</p></div></header>
+              <header><b>{numbers.get(s.id)}</b><div><h2>QR {numbers.get(s.id)}</h2><p>{s.label}. {at?.text}</p></div></header>
               <Qr text={`${prefix}${codes![s.id]}`} label={`Station code for ${s.label}`} />
               <footer><strong>{codes![s.id]}</strong><p>Office Shadows station. Stand still, then scan in the game. Please leave this here.</p></footer>
             </article>

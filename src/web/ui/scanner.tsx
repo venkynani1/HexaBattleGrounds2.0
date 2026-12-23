@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CameraError, openCamera, watchCodes } from '../lib/camera.ts';
 import { feedback } from '../lib/feedback.ts';
-import { Button } from '../ui/common.tsx';
-import { Icon } from '../ui/icons.tsx';
+import { Button } from './common.tsx';
+import { Icon } from './icons.tsx';
 
 /** A full-screen QR reader. `onCode` returns true once a code is accepted, which ends the scan. */
 export function Scanner({ title, hint, manualLabel, onCode, onClose }: {

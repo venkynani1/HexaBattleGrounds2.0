@@ -60,6 +60,7 @@ export function attachSockets(app: FastifyInstance, service: MatchService, { tru
       view: (patch) => socket.emit('view', patch),
       campus: (campus) => socket.emit('campus', campus),
       board: (rows) => socket.emit('board', rows),
+      people: (rows, all) => socket.emit('people', rows, all),
       notice: (notice) => socket.emit('notice', notice),
       close: (reason) => { socket.emit('closed', reason); socket.disconnect(true); },
       retry: () => socket.emit('rotate'),

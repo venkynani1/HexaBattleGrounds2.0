@@ -6,6 +6,7 @@ import type { Ack, HostCommand, JoinInput, Notice, PlayerCommand } from '../shar
 import type { Queryable } from './db/db.ts';
 import { hashToken } from './db/repo.ts';
 import { createMatch, Engine } from './engine/engine.ts';
+import { people } from './engine/hunt.ts';
 import { newSecret } from './engine/ids.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
@@ -26,6 +27,8 @@ const DEAD_AFTER_MS = 20_000;
 const GAP_MS = 10_000;
 /** Time for a phone to reconnect before its squad sees it go offline. */
 const GRACE_MS = 4_000;
+/** Positions wait this long to be saved together. A hundred walkers would otherwise rewrite the match many times a second. */
+const MOVES_EVERY_MS = 2_500;
 const REMEMBERED = 8;
 const RECENT = 200;
 
@@ -69,6 +72,8 @@ export class SharedMatchService extends MatchService {
   private lastPush = 0;
   private linkCount = 0;
   private leaving = new Map<string, NodeJS.Timeout>();
+  private moves = new Map<string, PlayerCommand>();
+  private moveTimer: NodeJS.Timeout | null = null;
 
   constructor(...args: ConstructorParameters<typeof MatchService>) {
     super(...args);
@@ -96,12 +101,13 @@ export class SharedMatchService extends MatchService {
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
     for (const timer of this.leaving.values()) clearTimeout(timer);
+    if (this.moveTimer) clearTimeout(this.moveTimer);
     const mine = `${this.id}/`;
     await this.apply(() => {
       for (const [playerId, link] of Object.entries(this.snap.links)) if (link.startsWith(mine)) this.unlink(playerId);
       delete this.snap.alive[this.id];
     });
-    for (const t of [this.pushTimer, this.boardTimer]) if (t) clearTimeout(t);
+    for (const t of [this.pushTimer, this.boardTimer, this.peopleTimer]) if (t) clearTimeout(t);
   }
 
   /* ---------- The shared row ---------- */
@@ -345,13 +351,27 @@ export class SharedMatchService extends MatchService {
 
   override async command(playerId: string, cid: string, command: PlayerCommand): Promise<Ack> {
     if (command.type === 'badge') return this.answer(() => this.engine.liveBadge(this.engine.player(playerId)));
+    if (command.type === 'locate' && command.position) {
+      this.moves.set(playerId, command);
+      this.moveTimer ??= setTimeout(() => { this.moveTimer = null; this.saveMoves(); }, MOVES_EVERY_MS);
+      return { ok: true, data: {} };
+    }
     return this.apply((wall) => {
       const before = this.snap.acks[playerId]?.find(([id]) => id === cid);
       if (before) return before[1];
       const ack = this.answer(() => this.engine.command(playerId, command, wall));
+      if (command.type === 'locate') { if (!command.on) this.moves.delete(playerId); return ack; }
       this.snap.acks[playerId] = [...(this.snap.acks[playerId] ?? []), [cid, ack] as [string, Ack]].slice(-REMEMBERED);
       return ack;
     });
+  }
+
+  private saveMoves(): void {
+    const moves = [...this.moves];
+    this.moves.clear();
+    if (moves.length === 0) return;
+    // One that fails is not worth repeating: the phone soon sends a newer one.
+    this.apply((wall) => { for (const [id, move] of moves) if (this.engine.state.players[id]) this.answer(() => this.engine.command(id, move, wall)); }).catch(() => undefined);
   }
 
   override async host(command: HostCommand): Promise<unknown> {
@@ -407,6 +427,7 @@ export class SharedMatchService extends MatchService {
       if (this.players.get(playerId) !== connection) return;
       connection.matchId = this.engine.state.id;
       link.board(this.engine.board());
+      link.people(people(this.engine), true);
       this.publish();
     }, (error: unknown) => {
       console.error('Could not connect a player:', error instanceof Error ? error.message : error);

@@ -7,7 +7,7 @@ For the Game Master. Sign in at `/host` on a laptop, not a phone.
 1. **Get approval.** Ask facilities and security which areas may be used, and at what time. Leave out stairs, car parks, kitchens, server rooms,
    labs and anywhere with moving vehicles.
 2. **Campus.** Add buildings and floors, upload each floor plan, and draw zones. Mark spawn zones, the Core, no-combat zones and restricted zones. **Save to a file** keeps a copy with its plans, and **Open a file** brings one back. The file shows your building, so keep it private. After opening a file, print the posters again: station codes are not in it.
-   Give each zone the closure at which it shuts. Place stations. The page lists what is still missing.
+   Give each zone the closure at which it shuts. Place stations, with a QR number and a clue each. For live positions outdoors, see [the live location game](LOCATION_GAME.md). The page lists what is still missing.
 3. **Missions.** Give each station a mission or more. The game writes the puzzles and answers itself, except for question missions.
 4. **Print.** Print station posters and, if you like, target badges.
 5. **Walk the route** with four people and practice rules. Do the phone checks in [Testing](TESTING.md).
@@ -37,6 +37,8 @@ For the Game Master. Sign in at `/host` on a laptop, not a phone.
 | Player hit unfairly | **Squads**, the player, **Restore health and ammo** |
 | Wrong score | **Squads**, the squad's points. A reason is required and shown to them. |
 | Someone leaves | Move a player, or let a late arrival take the seat before the finale |
+| Player does not want to share location | **Squads**, the player, **Let them play without location** |
+| Squads arrive for the final | **Control**, **Scan a pass**, then **Start the final now** |
 | It is too quiet | **Trigger an event**, such as a supply drop |
 
 Station codes can be photographed and shared. Keep a marshal near busy stations, and if codes leak, change them on the **Print** page after the match.

@@ -9,6 +9,7 @@ import { Button, Countdown, Meter, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Desk } from './desk.tsx';
 import { squadNumber } from '../lib/names.ts';
+import { turnOffLocation, turnOnLocation, useSharesLocation } from './location.ts';
 import { send, useStore } from './store.ts';
 
 export function SquadTab({ view, campus }: { view: PlayerView; campus: CampusView }) {
@@ -73,16 +74,10 @@ function Member({ m, view }: { m: MemberView; view: PlayerView }) {
 function Settings({ view }: { view: PlayerView }) {
   const { log, toast } = useStore();
   const [muted, setMutedState] = useState(isMuted());
-  const [location, setLocation] = useState(localStorage.getItem('os.location') === '1');
+  const location = useSharesLocation();
+  const { hunt } = view.match.config;
   const [reporting, setReporting] = useState(false);
   const [message, setMessage] = useState('');
-  const toggleLocation = (on: boolean) => {
-    if (!on) { localStorage.removeItem('os.location'); setLocation(false); return; }
-    navigator.geolocation.getCurrentPosition(
-      () => { localStorage.setItem('os.location', '1'); setLocation(true); },
-      () => toast('Your phone did not allow location. The game works without it', 'warn'), { timeout: 10_000 },
-    );
-  };
   const report = async (e: FormEvent) => {
     e.preventDefault();
     if (await send({ type: 'hazard', message })) { setMessage(''); setReporting(false); toast('The Game Master has been told', 'good'); }
@@ -92,8 +87,8 @@ function Settings({ view }: { view: PlayerView }) {
       <h3>Safety and settings</h3>
       <Button kind="danger" onClick={() => setReporting(true)}><Icon name="warning" />Report a safety problem</Button>
       <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { setMuted(!e.target.checked); setMutedState(!e.target.checked); }} />Sound effects</label>
-      <label className="check"><input type="checkbox" checked={location} onChange={(e) => toggleLocation(e.target.checked)} />Share location when scanning outdoors</label>
-      <p className="small soft">Optional. It is sent only when you scan, checked once against the station, and not stored.</p>
+      <label className="check"><input type="checkbox" checked={location} onChange={(e) => (e.target.checked ? void turnOnLocation() : turnOffLocation())} />{hunt ? 'Share my location during the match' : 'Share location when scanning outdoors'}</label>
+      <p className="small soft">{hunt ? `Everyone in the match sees it. Only your latest spot is kept, and it is wiped when the match ends.${view.me.mustShare ? ' Without it you cannot scan.' : ''}` : 'Optional. It is sent only when you scan, checked once against the station, and not stored.'}</p>
       <details><summary>What has happened</summary><ul className="log">{log.map((n) => <li key={n.id}>{n.text}</li>)}</ul></details>
       <p className="small soft">Match {view.match.code}. Squad code {view.squad.code}.</p>
       {reporting && (

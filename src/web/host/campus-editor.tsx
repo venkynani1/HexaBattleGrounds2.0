@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { campusProblems, pointInPolygon } from '../../shared/campus.ts';
+import { campusProblems, pointInPolygon, stationNumbers } from '../../shared/campus.ts';
 import type { Campus, Floor, Point, Zone } from '../../shared/campus.ts';
+import { fitMap } from '../../shared/geo.ts';
 import { api } from '../lib/api.ts';
 import { Button } from '../ui/common.tsx';
 import { FloorMap, forgetPlan } from '../ui/map.tsx';
@@ -179,11 +180,12 @@ function Canvas({ campus, floor, tool, picked, onPick, onDone }: { campus: Campu
   const pickedZone = picked?.kind === 'zone' ? shown.zones.find((z) => z.id === picked.id) : undefined;
   const w = (p: Point) => p.x * floor.aspect;
   const stations = campus.checkpoints.filter((c) => floor.zones.some((z) => z.id === c.zoneId));
+  const numbers = stationNumbers(campus);
   return (
     <FloorMap
       floor={shown} zoneClass={(z) => `${z.kind === 'restricted' ? 'restricted' : z.core ? 'core' : ''} ${picked?.id === z.id ? 'picked' : ''}`}
       zoneNote={(z) => [z.kind === 'restricted' && 'No entry', z.spawn && 'Spawn', z.core && 'Core', z.closesAtRing > 0 && `Closes ${z.closesAtRing}`].filter(Boolean).join(' · ')}
-      stations={stations.map((s) => ({ id: s.id, label: s.label, open: s.enabled, kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
+      stations={stations.map((s) => ({ id: s.id, label: `${numbers.get(s.id)} · ${s.label}`, open: s.enabled, kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
       onZone={tool === 'select' ? (id) => onPick({ kind: 'zone', id }) : undefined}
       svgProps={{ ref: svg, onPointerDown: down, onPointerMove: move, onPointerUp: up, className: `editing ${tool}` }}
     >
@@ -225,6 +227,7 @@ function FloorPanel({ campus, floorId }: { campus: Campus; floorId: string }) {
       <div className="row"><div className="field code-field"><label htmlFor="b-code">Sign</label><input id="b-code" value={building.code} maxLength={3} onChange={(e) => { const v = e.target.value.toUpperCase(); onBuilding((b) => { b.code = v; }); }} /></div>
         <div className="field grow"><label htmlFor="b-name">Name</label><input id="b-name" value={building.name} maxLength={40} onChange={(e) => { const v = e.target.value; onBuilding((b) => { b.name = v; }); }} /></div></div>
       <label className="check"><input type="checkbox" checked={building.outdoor} onChange={(e) => { const v = e.target.checked; onBuilding((b) => { b.outdoor = v; }); }} />Outdoor area</label>
+      {building.outdoor && <MapFitNote campus={campus} floor={floor} />}
       <h3>Floor</h3>
       <div className="field"><label htmlFor="f-name">Name</label><input id="f-name" value={floor.name} maxLength={40} onChange={(e) => { const v = e.target.value; onFloor((f) => { f.name = v; }); }} /></div>
       <div className="stack">
@@ -245,6 +248,15 @@ function FloorPanel({ campus, floorId }: { campus: Campus; floorId: string }) {
       {campus.sample && <Button kind="quiet" onClick={() => edit((d) => { d.sample = false; d.buildings = []; d.checkpoints = []; d.missions = []; d.name = 'My campus'; })}>Clear the sample and start empty</Button>}
     </div>
   );
+}
+
+/** Says whether phones can be drawn on this outdoor map yet. */
+function MapFitNote({ campus, floor }: { campus: Campus; floor: Floor }) {
+  const known = campus.checkpoints.flatMap((c) => (c.geo && floor.zones.some((z) => z.id === c.zoneId) ? [{ position: c.position, geo: c.geo }] : []));
+  const fit = fitMap(floor.aspect, known);
+  if (!fit) return <p className="small warn">Phones cannot be shown on this map yet. Stand at two or more stations at least 30 metres apart, open each one here and press “Use where I am standing”. {known.length} done.</p>;
+  const height = Math.round(1000 / fit.unitsPerMetre);
+  return <p className={`small ${fit.errorM > 25 ? 'warn' : 'soft'}`}>Phones can be shown on this map. It covers about {Math.round(height * floor.aspect)} by {height} metres{known.length > 2 && `, and the stations fit to within ${Math.round(fit.errorM)} metres`}.{fit.errorM > 25 && ' Check that each station is in the right place on the plan.'}</p>;
 }
 
 function ZonePanel({ campus, id, rings, onGone }: { campus: Campus; id: string; rings: number; onGone: () => void }) {
@@ -285,6 +297,7 @@ function StationPanel({ campus, id, outdoor, onGone }: { campus: Campus; id: str
   if (!station) return null;
   const change = (apply: (s: Campus['checkpoints'][number]) => void) => edit((d) => apply(d.checkpoints.find((c) => c.id === id)!));
   const missions = campus.missions.filter((m) => m.checkpointId === id);
+  const number = stationNumbers(campus).get(id);
   const useMyLocation = () => navigator.geolocation.getCurrentPosition(
     ({ coords }) => change((s) => { s.geo = { lat: Number(coords.latitude.toFixed(6)), lng: Number(coords.longitude.toFixed(6)), radiusM: 60 }; }),
     () => say('This device did not share its location', true), { enableHighAccuracy: true, timeout: 10_000 },
@@ -293,13 +306,17 @@ function StationPanel({ campus, id, outdoor, onGone }: { campus: Campus; id: str
     <div className="stack">
       <h3>Station</h3>
       <div className="field"><label htmlFor="s-label">Label on the poster</label><input id="s-label" value={station.label} maxLength={40} onChange={(e) => { const v = e.target.value; change((s) => { s.label = v; }); }} /></div>
+      <div className="field"><label htmlFor="s-number">QR number</label><input id="s-number" type="number" min="1" max="999" value={station.number ?? ''} placeholder={String(number)} onChange={(e) => { const v = Number(e.target.value); change((s) => { if (v >= 1) s.number = Math.round(v); else delete s.number; }); }} />
+        <span className="small soft">Printed on the poster. Until a squad finds it, this number is all they see.</span></div>
+      <div className="field"><label htmlFor="s-clue">Clue for The Stalker</label><input id="s-clue" value={station.clue ?? ''} maxLength={120} placeholder="Where people wait for their coffee" onChange={(e) => { const v = e.target.value; change((s) => { s.clue = v; }); }} />
+        <span className="small soft">The game adds the building, floor and zone by itself.</span></div>
       <label className="check"><input type="checkbox" checked={station.enabled} onChange={(e) => { const v = e.target.checked; change((s) => { s.enabled = v; }); }} />In use</label>
       <label className="check"><input type="checkbox" checked={station.loot} onChange={(e) => { const v = e.target.checked; change((s) => { s.loot = v; }); }} />Gives each squad an item on its first visit</label>
       {codes?.[id] ? <p>Code: <strong className="tabular">{codes[id]}</strong></p> : <p className="small soft">Gets its code when you save.</p>}
       <p className="small soft">{missions.length === 0 ? 'No missions yet. Add some under Missions.' : `Missions: ${missions.map((m) => m.title).join(', ')}.`}</p>
       {(outdoor || station.geo) && (
         <fieldset className="stack"><legend>Outdoor location check</legend>
-          <p className="small soft">Optional. Phones that share their location must be near this point. Phones that do not are still accepted.</p>
+          <p className="small soft">Two or more of these on a map let the game show players’ live positions on it. Phones that share their location must also be near this point to scan here.</p>
           {station.geo ? (
             <>
               <div className="row"><div className="field grow"><label htmlFor="lat">Latitude</label><input id="lat" type="number" step="0.000001" min="-90" max="90" value={station.geo.lat} onChange={(e) => { const v = Number(e.target.value); change((s) => { s.geo!.lat = v; }); }} /></div>

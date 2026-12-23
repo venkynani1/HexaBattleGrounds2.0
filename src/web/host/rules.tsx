@@ -9,6 +9,7 @@ type NumberKey = { [K in keyof GameConfig]: GameConfig[K] extends number ? K : n
 const GROUPS: { title: string; fields: [NumberKey, string][] }[] = [
   { title: 'Combat', fields: [['maxHp', 'Full health'], ['ammo', 'Rounds in a magazine'], ['damage', 'Damage per hit'], ['fireCooldownSec', 'Seconds between shots'], ['reloadSec', 'Reload seconds']] },
   { title: 'Recovery', fields: [['recoverySec', 'Knockout seconds'], ['recoveryHp', 'Health on return'], ['protectionSec', 'Protected seconds on return'], ['healAmount', 'The Clutch heals up to'], ['healCooldownSec', 'Seconds between heals'], ['reviveCooldownSec', 'Seconds between revives'], ['supportHeal', 'Recovery mission heals each'], ['supportCooldownSec', 'Seconds between recovery missions']] },
+  { title: 'Live location game', fields: [['passQrs', 'QR codes to solve for the pass'], ['zoneDamage', 'Health lost outside the zone'], ['zoneEverySec', 'Seconds between losses'], ['zoneGraceSec', 'Seconds before the first loss'], ['gatherSec', 'Seconds to scan passes before the final']] },
   { title: 'Stations', fields: [['presenceSec', 'Seconds a check-in lasts'], ['minTravelSec', 'Minimum seconds between stations'], ['badgeRotationSec', 'Seconds a live badge lasts']] },
   { title: 'Finale and events', fields: [['ringWarningSec', 'Seconds of warning before a closure'], ['finalePercent', 'Finale starts at % of play'], ['finaleMinPresent', 'People needed at the Core'], ['syncWindowSec', 'Seconds to synchronise'], ['overrideCooldownSec', 'Seconds between lock overrides'], ['eventEverySec', 'Seconds between surprise events'], ['eventLengthSec', 'Seconds an event lasts'], ['supplyClaims', 'Squads per supply drop']] },
 ];
@@ -44,7 +45,12 @@ export function Rules({ view }: { view: HostView }) {
         {config.practice && <label className="check"><input type="checkbox" checked={config.allowIncompleteSquads} onChange={(e) => set({ allowIncompleteSquads: e.target.checked })} />Allow squads with fewer than four people</label>}
         <label className="check"><input type="checkbox" checked={config.lateJoin} onChange={(e) => set({ lateJoin: e.target.checked })} />Late players can fill empty seats until the finale</label>
       </fieldset>
-      {GROUPS.map((g) => (
+      <fieldset disabled={locked}><legend>How it plays</legend>
+        <label className="check"><input type="checkbox" checked={config.hunt} onChange={(e) => set({ hunt: e.target.checked })} />Live location game: everyone is on the map, QR codes are hidden, and the final needs a pass</label>
+        {config.hunt && <label className="check"><input type="checkbox" checked={config.locationRequired} onChange={(e) => set({ locationRequired: e.target.checked })} />Players must share their location. You can excuse a player under Squads</label>}
+        {!config.hunt && <p className="small soft">Classic rules: stations are on the map, rivals are not, and every squad plays the final.</p>}
+      </fieldset>
+      {GROUPS.filter((g) => config.hunt || g.title !== 'Live location game').map((g) => (
         <fieldset key={g.title} disabled={locked}><legend>{g.title}</legend><div className="rule-grid">
           {g.fields.map(([key, name]) => <div key={key} className="field"><label htmlFor={key}>{name}</label><input id={key} type="number" min="0" value={config[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></div>)}
         </div></fieldset>

@@ -3,7 +3,8 @@
  *
  *   HOST_PASSWORD=... npm run simulate -- --url http://localhost:3000 --squads 25 --seconds 60
  *
- * It replaces the campus with the sample one and clears the lobby, so never point it at a server that is in use.
+ * It clears the lobby, and replaces the campus with the sample one unless --keep-campus is given, so never point it at a
+ * server that is in use.
  * It proves what the server can do. It says nothing about Wi-Fi, mobile coverage or real phones.
  */
 import { parseArgs } from 'node:util';
@@ -14,12 +15,13 @@ import type { Ack, FireResult, MatchResults, PlayerCommand, PlayerView } from '.
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 
-const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://localhost:3000' }, squads: { type: 'string', default: '25' }, seconds: { type: 'string', default: '60' }, yes: { type: 'boolean', default: false } } });
+const { values } = parseArgs({ options: { url: { type: 'string', default: 'http://localhost:3000' }, squads: { type: 'string', default: '25' }, seconds: { type: 'string', default: '60' }, yes: { type: 'boolean', default: false }, 'keep-campus': { type: 'boolean', default: false } } });
 /** Several addresses, separated by commas, spread the bots over servers that share one match. */
 const urls = values.url.split(',');
 const url = urls[0]!;
 const squads = Math.min(25, Number(values.squads));
 const seconds = Number(values.seconds);
+const keepCampus = values['keep-campus'];
 const password = process.env.HOST_PASSWORD;
 if (!password) throw new Error('Set HOST_PASSWORD to the server’s host password');
 if (!urls.every((u) => /\/\/(localhost|127\.0\.0\.1)/.test(u)) && !values.yes) throw new Error('That server is not on this computer. Add --yes if you are sure nobody is using it');
@@ -140,8 +142,8 @@ async function play(squad: Bot[], codes: Record<string, string>): Promise<void> 
 }
 
 await host('POST', '/api/host/login', { password });
-const { revision } = await host<{ revision: number }>('GET', '/api/host/campus');
-const { codes } = await host<{ codes: Record<string, string> }>('POST', '/api/host/campus/sample', { revision });
+const current = await host<{ revision: number; codes: Record<string, string> }>('GET', '/api/host/campus');
+const { codes } = keepCampus ? current : await host<{ codes: Record<string, string> }>('POST', '/api/host/campus/sample', { revision: current.revision });
 const { code } = await host<{ code: string }>('POST', '/api/host/match', {
   keepSquads: false, config: { ...practiceConfig(), allowIncompleteSquads: false, durationMin: 90, deploymentSec: 5, ringPercents: [], eventEverySec: 30, eventLengthSec: 25, finalePercent: 80 },
 });

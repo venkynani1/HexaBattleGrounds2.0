@@ -58,5 +58,5 @@ HOST_PASSWORD=… npm run simulate -- --url https://… --squads 25 --seconds 60
 ```
 
 Use an empty database for tests. **The simulation replaces the campus with the sample and clears the lobby**, so never run it on a server that holds
-your real campus. For a server that is not on your own computer, add `--yes`. The browser tests need Chromium once:
+your real campus. Add `--keep-campus` to play on the campus that is already there. For a server that is not on your own computer, add `--yes`. The browser tests need Chromium once:
 `npx playwright install chromium`.

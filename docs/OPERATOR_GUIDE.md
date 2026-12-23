@@ -6,7 +6,7 @@ For the Game Master. Sign in at `/host` on a laptop, not a phone.
 
 1. **Get approval.** Ask facilities and security which areas may be used, and at what time. Leave out stairs, car parks, kitchens, server rooms,
    labs and anywhere with moving vehicles.
-2. **Campus.** Add buildings and floors, upload each floor plan, and draw zones. Mark spawn zones, the Core, no-combat zones and restricted zones.
+2. **Campus.** Add buildings and floors, upload each floor plan, and draw zones. Mark spawn zones, the Core, no-combat zones and restricted zones. **Save to a file** keeps a copy with its plans, and **Open a file** brings one back. The file shows your building, so keep it private. After opening a file, print the posters again: station codes are not in it.
    Give each zone the closure at which it shuts. Place stations. The page lists what is still missing.
 3. **Missions.** Give each station a mission or more. The game writes the puzzles and answers itself, except for question missions.
 4. **Print.** Print station posters and, if you like, target badges.

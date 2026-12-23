@@ -75,6 +75,21 @@ test('a host draws a campus from nothing and gets it ready to play', async ({ pa
   expect(saved.missions[0].answers).toEqual(['1999', 'nineteen ninety-nine']);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/editor.png` });
 
+  // A copy in a file brings back everything, plan included, after the campus is gone.
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save to a file' }).click();
+  const copy = await (await download).path();
+  await page.getByRole('button', { name: 'Delete building' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Save campus' }).click();
+  await expect(page.getByText('Draw your campus')).toBeVisible();
+  await page.getByLabel('Campus file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.getByText('That is not a campus file')).toBeVisible();
+  await page.getByLabel('Campus file').setInputFiles(copy);
+  await page.getByRole('button', { name: 'Save campus' }).click();
+  await expect(page.locator('.floor image')).toBeVisible();
+  expect(await page.evaluate(async () => (await (await fetch('/api/host/campus')).json()).campus)).toEqual(saved);
+
   await page.getByRole('button', { name: 'Print' }).click();
   await expect(page.locator('.sheets article')).toHaveCount(2);
   if (process.env.E2E_SHOTS) await page.pdf({ path: `${process.env.E2E_SHOTS}/posters.pdf`, preferCSSPageSize: true });

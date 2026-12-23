@@ -32,7 +32,8 @@ const tidy = (c: Campus) => {
 };
 
 export function CampusEditor() {
-  const { campus, dirty, edit, save, load, loadSample } = useCampus();
+  const { campus, dirty, edit, save, load, loadSample, openFile, saveFile } = useCampus();
+  const file = useRef<HTMLInputElement>(null);
   const rings = useHost((s) => s.view?.match.config.ringPercents.length ?? 2);
   const running = useHost((s) => s.view && s.view.match.status !== 'lobby' && s.view.match.status !== 'ended');
   const [floorId, setFloorId] = useState('');
@@ -66,6 +67,9 @@ export function CampusEditor() {
         <div className="row wrap">
           {dirty && <span className="warn">Unsaved changes</span>}
           {dirty && <Button kind="quiet" onClick={load}>Discard</Button>}
+          <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Campus file" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setPicked(null); void openFile(f); } e.target.value = ''; }} />
+          <Button kind="quiet" onClick={() => file.current?.click()}>Open a file</Button>
+          {floors.length > 0 && <Button kind="quiet" onClick={saveFile}>Save to a file</Button>}
           <Button kind="main" disabled={!dirty} onClick={save}>Save campus</Button>
         </div>
       </header>

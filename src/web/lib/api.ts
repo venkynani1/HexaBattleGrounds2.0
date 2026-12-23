@@ -28,8 +28,9 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
 }
 
 /** Floor plans need a session, so they are fetched here and shown from memory. */
-export async function loadPlan(floorId: string, token?: string): Promise<string> {
+export async function planImage(floorId: string, token?: string): Promise<Blob> {
   const response = await fetch(`/api/plans/${encodeURIComponent(floorId)}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   if (!response.ok) throw new ApiError(response.status, 'no_plan', 'The floor plan did not load');
-  return URL.createObjectURL(await response.blob());
+  return response.blob();
 }
+export const loadPlan = async (floorId: string, token?: string): Promise<string> => URL.createObjectURL(await planImage(floorId, token));

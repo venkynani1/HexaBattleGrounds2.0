@@ -47,7 +47,7 @@ it('never sends a secret to a phone', () => {
 });
 
 it('keeps an update small enough for mobile data', () => {
-  const w = new World();
+  const w = new World({ stationCapacity: 24 });
   for (let i = 0; i < 40; i++) w.squad(`Squad ${i}`);
   w.startLive();
   const someone = Object.keys(w.engine.state.players)[0]!;

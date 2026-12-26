@@ -42,6 +42,7 @@ describe('station check-ins', () => {
     const a = w.squad('Alpha');
     w.squad('Bravo');
     expect(errorCode(() => w.scan(a.gunner, 's-atrium'))).toBe('not_live');
+    w.readyUp();
     w.host({ type: 'start' });
     const spawn = w.view(a.gunner).squad.spawnId!;
     const other = ['s-library', 's-training'].find((s) => s !== spawn)!;

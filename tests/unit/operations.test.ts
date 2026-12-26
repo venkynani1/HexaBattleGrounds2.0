@@ -20,6 +20,7 @@ describe('phases', () => {
     it(`runs a ${durationMin}-minute match from deployment to results`, () => {
       const w = new World({ durationMin });
       w.squad('Alpha'); w.squad('Bravo');
+      w.readyUp();
       w.host({ type: 'start' });
       const seen: Record<string, number> = {};
       while (w.engine.state.status !== 'ended') { seen[w.engine.state.status] ??= w.engine.clock; w.pass(1_000); }
@@ -52,6 +53,7 @@ describe('phases', () => {
   it('can skip deployment without shortening the match', () => {
     const w = new World();
     w.squad('Alpha'); w.squad('Bravo');
+    w.readyUp();
     w.host({ type: 'start' });
     w.pass(MIN);
     w.host({ type: 'skipDeployment' });

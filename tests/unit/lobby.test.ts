@@ -57,13 +57,16 @@ describe('starting a match', () => {
     const b = w.squad('Bravo', ['gunner', 'scout', 'medic']);
     expect(errorCode(() => w.host({ type: 'start' }))).toBe('not_ready');
     join(w, 'Late', 'decoder', { mode: 'join', code: b.code });
+    for (const p of Object.values(w.engine.state.players)) w.engine.setOnline(p.id, true);
+    w.readyUp();
     w.host({ type: 'start' });
     expect(w.engine.state.status).toBe('deploy');
   });
 
   it('spreads spawns evenly across spawn stations', () => {
-    const w = new World();
+    const w = new World({ stationCapacity: 20 });
     for (let i = 0; i < 35; i++) w.squad(`Squad ${i}`);
+    w.readyUp();
     w.host({ type: 'start' });
     const counts = new Map<string, number>();
     for (const s of Object.values(w.engine.state.squads)) counts.set(s.spawnId!, (counts.get(s.spawnId!) ?? 0) + 1);

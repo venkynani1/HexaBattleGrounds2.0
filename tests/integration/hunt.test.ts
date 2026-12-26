@@ -81,7 +81,7 @@ describe.each([['one server', false], ['two servers', true]])('the live location
 
   it('lets in only the squad whose pass was scanned, then forgets every position', async () => {
     const [alpha, bravo] = [phones[0]!, phones[4]!];
-    await host.command({ type: 'givePass', squadId: alpha.view.squad.id });
+    await host.command({ type: 'givePass', squadId: alpha.view.squad.id, reason: 'Test of the final' });
     await until(() => Boolean(phones[3]!.view.squad.pass?.code));
     await host.command({ type: 'startFinale' });
     expect((await host.command({ type: 'startChallenge' })).status).not.toBe(200);

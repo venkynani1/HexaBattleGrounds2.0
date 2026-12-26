@@ -17,7 +17,7 @@ const spot = (east: number, south: number, accuracyM = 10) => ({
 });
 
 function hunt(config: GameConfigInput = {}): World {
-  const w = new World({ hunt: true, practice: true, allowIncompleteSquads: true, eventEverySec: 1800, passQrs: 2, minTravelSec: 0, ...config });
+  const w = new World({ hunt: true, rivalGridM: 0, practice: true, allowIncompleteSquads: true, eventEverySec: 1800, passQrs: 2, minTravelSec: 0, ...config });
   return w;
 }
 /** Gives the outdoor map real coordinates, at 5 map units to the metre. */
@@ -66,10 +66,14 @@ describe('location', () => {
     const w = hunt();
     const a = w.squad('Alpha');
     expect(errorCode(() => w.do(a.scout, { type: 'ready', ready: true }))).toBe('location_off');
+    // A position on its own is not a permission.
     w.do(a.scout, { type: 'locate', on: true, position: spot(10, 10) });
+    expect(errorCode(() => w.do(a.scout, { type: 'ready', ready: true }))).toBe('location_off');
+    w.do(a.scout, { type: 'locate', on: true });
     w.do(a.scout, { type: 'ready', ready: true });
     expect(w.engine.player(a.scout).place).toBeUndefined();
     w.startLive();
+    w.do(a.medic, { type: 'locate', on: false });
     expect(errorCode(() => w.scan(a.medic, 's-atrium'))).toBe('location_off');
     w.host({ type: 'excuseLocation', playerId: a.medic, excused: true });
     w.scan(a.medic, 's-atrium');
@@ -180,7 +184,7 @@ describe('hidden QR codes', () => {
     expect(seen).not.toContain(other.id);
     expect(seen).toContain(publicName(w.engine, other));
     w.scan(a.scout, other.id);
-    expect(w.view(a.gunner).stations.find((s) => s.id === other.id)!.spot).toEqual({ number: w.engine.qrNumber(other), label: other.label, where: expect.any(String) });
+    expect(w.view(a.gunner).stations.find((s) => s.id === other.id)!.spot).toEqual({ number: w.engine.qrNumber(other), label: other.label, where: expect.any(String), landmark: '', approach: '' });
   });
 
   it('gives The Stalker one clue at a time, and lets the squad aim for it', () => {
@@ -319,8 +323,8 @@ describe('the pass', () => {
     const b = w.squad('Bravo');
     share(w, a); share(w, b);
     w.startLive();
-    w.host({ type: 'givePass', squadId: a.id });
-    w.host({ type: 'givePass', squadId: b.id });
+    w.host({ type: 'givePass', squadId: a.id, reason: 'Test of the pass' });
+    w.host({ type: 'givePass', squadId: b.id, reason: 'Test of the pass' });
     const { finaleAt } = w.engine.state.timeline!;
     w.goTo(finaleAt);
     w.host({ type: 'scanPass', code: w.engine.squad(a.id).pass!.code });

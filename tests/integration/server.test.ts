@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import sharp from 'sharp';
 import { io } from 'socket.io-client';
 import { practiceConfig } from '../../src/shared/config.ts';
 import { ROLES } from '../../src/shared/constants.ts';
@@ -240,7 +241,11 @@ it('protects every table with row-level security', async () => {
 });
 
 describe('squad photos', () => {
-  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 7)]);
+  let jpeg: Buffer;
+  beforeAll(async () => {
+    // As a camera would write it, with the place in it.
+    jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#345678' } }).withExif({ IFD0: { Make: 'Secret Phone' }, IFD3: { GPSLatitude: '12/1 49/1 0/1' } }).jpeg().toBuffer();
+  });
   it('belong to one squad: only The Boss adds one, only the squad and the host see it, and removing it deletes it', async () => {
     const { body: opened } = await host.call('POST', '/api/host/match', { keepSquads: false, config: { ...practiceConfig(), hunt: false, shooter: true } }) as { body: { code: string } };
     const matchCode = opened.code;
@@ -267,7 +272,11 @@ describe('squad photos', () => {
 
     const seen = await call('GET', `/api/photo/${second}`, mate);
     expect(seen.headers.get('content-type')).toBe('image/jpeg');
-    expect(Buffer.from(await seen.arrayBuffer()).equals(jpeg)).toBe(true);
+    const served = Buffer.from(await seen.arrayBuffer());
+    expect(jpeg.includes('Secret Phone')).toBe(true);
+    expect(served.includes('Secret Phone')).toBe(false);
+    const seenAs = await sharp(served).metadata();
+    expect([seenAs.format, seenAs.width, seenAs.height, seenAs.exif]).toEqual(['jpeg', 64, 48, undefined]);
     for (const token of [rival, undefined]) expect((await call('GET', `/api/photo/${second}`, token)).status).toBe(401);
     expect((await fetch(`${server.url}/api/photo/${second}`, { headers: { cookie: host.cookie } })).status).toBe(200);
 

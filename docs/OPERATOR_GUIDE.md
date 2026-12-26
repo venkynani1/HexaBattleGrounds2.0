@@ -21,7 +21,7 @@ For the Game Master. Sign in at `/host` on a laptop, not a phone. New here? Play
 
 1. **Get approval.** Ask facilities and security which areas may be used, and at what time. Leave out stairs, kitchens, server rooms, labs and
    closed areas. If you must use a gate, a car park or a bus bay, hang the poster on the walkway side and post a marshal there.
-2. **The Siruseri draft.** Under **Campus**, **Open a file** loads `hexaware-siruseri-2.0-draft.campus.json` as a draft. Players never see a draft, and
+2. **The Siruseri draft.** Under **Campus**, **Open a file** loads the private Siruseri draft file (it ends in `.campus.json`) as a draft. Players never see a draft, and
    the current campus stays as it is. All 26 proposed stations are switched off. Walk to each one, correct it, and tick **approved for play** and
    **In use** only when it is really approved. Then tick the five points under **Checked on site**, and press **Make this the current campus**. The game
    lists what changes, which printed posters stay valid, and what is still missing. **Drafts and versions** brings back any earlier campus with its codes.

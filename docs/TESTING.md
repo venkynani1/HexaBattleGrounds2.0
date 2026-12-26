@@ -16,7 +16,7 @@ the live server.** Four words are used with care:
 | The five problems reported in 1.5.0 | One test each in `regressions.test.ts`. All five fail on 1.5.0 and pass now |
 | The server tests with a shared match, as on Vercel, and on PostgreSQL 16 | Shared: 19 pass, 1 does not apply there. PostgreSQL: 54 pass |
 | A match saved by 1.5.0 in the middle of play, for both ways of running | Carries on with its scores, squads, time, cooldowns, badges and campus |
-| Browser: six scenarios | All six pass |
+| Browser: six scenarios | All six pass, also at phone widths of 320, 360, 375, 390 and 412 pixels for the control bar |
 | Going back to 1.5.0 with a 2.0 database and a running match | Worked by hand, once |
 
 The browser scenarios are a classic match with shooting, the live location game, all ten kinds of challenge with real taps, the campus editor with drafts

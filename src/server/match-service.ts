@@ -33,6 +33,10 @@ export interface HostLink {
 export const PUSH_DELAY_MS = 200;
 const SAVE_DELAY_MS = 2_000;
 const TICK_MS = 1_000;
+/** What a player would be right to be angry about losing. It is on disk before the phone hears that it counted. */
+const PROGRESS: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
+  'scan', 'mission.start', 'mission.submit', 'core.submit', 'core.sync', 'catchup.start', 'side.start', 'event.start', 'event.confirm', 'event.answer', 'event.hint', 'hint', 'drop.claim', 'broadcast', 'support.submit', 'item',
+]);
 const BOARD_EVERY_MS = 2_000;
 /** With a hundred players, sending every step to every phone would eat their data plans. */
 const PEOPLE_EVERY_MS = 3_000;
@@ -194,6 +198,8 @@ export class MatchService {
     if (command.type === 'locate') return ack;
     memory.set(cid, ack);
     if (memory.size > REMEMBERED) memory.delete(memory.keys().next().value!);
+    // Saves that wait for each other become one, so a rush of scans costs a few writes and not one each.
+    if (ack.ok && PROGRESS.has(command.type)) await this.save().catch((error: unknown) => { console.error('Counted but not saved yet, will retry:', error instanceof Error ? error.message : error); this.scheduleSave(); });
     return ack;
   }
 

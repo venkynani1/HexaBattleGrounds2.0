@@ -245,3 +245,15 @@ describe('the action log', () => {
     expect(some.every((f) => /deploy/i.test(f.text))).toBe(true);
   });
 });
+
+it('has progress on disk by the time the phone hears that it counted', async () => {
+  await open({ hunt: false });
+  await goLive();
+  const codes = (await host.call<{ codes: Record<string, string> }>('GET', '/api/host/campus')).body.codes;
+  const ack = await phones['Alpha-scout']!.send({ type: 'scan', code: `OSC1:${codes['s-atrium']}` });
+  expect(ack.ok).toBe(true);
+  // What a server that lost power this moment would find when it starts again.
+  const stored = await server.repo.latestMatch();
+  const live = SHARED ? server.service.engine.state : stored!.state;
+  expect(Object.values(live.squads).find((q) => q.name === 'Alpha')!.score).toBe(10);
+});

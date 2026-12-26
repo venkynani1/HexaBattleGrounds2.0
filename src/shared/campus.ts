@@ -10,6 +10,12 @@ export type Point = z.infer<typeof PointSchema>;
 
 export const ZONE_KINDS = ['play', 'restricted'] as const;
 
+/** Why an area is out of play. Shown to the Game Master, never to players. */
+export const RESTRICTIONS = ['office', 'stairs', 'lift', 'exit', 'parking', 'road', 'construction', 'other'] as const;
+
+/** How many people fit. Left out, a station follows the rules of the match and a zone has no limit of its own. */
+const capacity = z.number().int().min(1).max(2000).optional();
+
 export const ZoneSchema = z.object({
   id,
   name: label(40),
@@ -21,6 +27,10 @@ export const ZoneSchema = z.object({
   core: z.boolean(),
   /** Which contraction closes this zone: 1 closes first. 0 stays open until the finale. */
   closesAtRing: z.number().int().min(0).max(4),
+  capacity,
+  restriction: z.enum(RESTRICTIONS).optional(),
+  /** False while a known place still waits for the organiser's approval. Campuses from before have no such step. */
+  approved: z.boolean().optional(),
 });
 export type Zone = z.infer<typeof ZoneSchema>;
 
@@ -44,6 +54,11 @@ export const CheckpointSchema = z.object({
   number: z.number().int().min(1).max(999).optional(),
   /** What The Stalker learns about where it is. */
   clue: z.string().trim().max(120).optional(),
+  capacity,
+  /** Something nearby that everybody knows, and the step-free way to get there. For the Game Master, and for squads that have found the station. */
+  landmark: z.string().trim().max(80).optional(),
+  approach: z.string().trim().max(200).optional(),
+  approved: z.boolean().optional(),
 });
 export type Checkpoint = z.infer<typeof CheckpointSchema>;
 
@@ -86,11 +101,24 @@ export const MissionSchema = z.object({
 });
 export type MissionDef = z.infer<typeof MissionSchema>;
 
+/** What the organiser has to confirm on site before a real match may use a draft campus. */
+export const REVIEW_ITEMS = ['zones', 'stations', 'paths', 'capacity', 'core'] as const;
+export type ReviewItem = (typeof REVIEW_ITEMS)[number];
+export const REVIEW_INFO: Record<ReviewItem, string> = {
+  zones: 'Every play zone is a permitted pedestrian area, and every restricted area is marked',
+  stations: 'Someone has stood at every enabled station and seen that players can stop there safely',
+  paths: 'Every walking route between enabled stations is allowed, open and step-free where needed',
+  capacity: 'The number of people allowed at each station and in each shared zone has been measured',
+  core: 'The Core has room for every squad that could qualify, and its position is right',
+};
+
 export const CampusSchema = z
   .object({
     name: label(60),
     /** True only for the bundled example, so that it can never pass for the real site. */
     sample: z.boolean().default(false),
+    /** Only draft campuses have this. Until every item is confirmed, they are for practice only. */
+    review: z.object({ zones: z.boolean(), stations: z.boolean(), paths: z.boolean(), capacity: z.boolean(), core: z.boolean() }).optional(),
     buildings: z.array(BuildingSchema).max(20),
     checkpoints: z.array(CheckpointSchema).max(150),
     missions: z.array(MissionSchema).max(400),
@@ -160,10 +188,24 @@ export function stationNumbers(campus: Campus): Map<string, number> {
   }));
 }
 
+/** Known places are not automatically places to play. Both the station and its zone must have been approved. */
+export const inPlay = (c: Checkpoint, zone: Zone | undefined): boolean => zone?.kind === 'play' && zone.approved !== false && c.approved !== false;
+
+/** What a draft campus still needs before a real match. */
+export const reviewProblems = (campus: Campus): string[] => {
+  const { review } = campus;
+  if (!review) return [];
+  const problems = REVIEW_ITEMS.filter((item) => !review[item]).map((item) => `Not confirmed on site yet: ${REVIEW_INFO[item]}.`);
+  const zones = new Map(allZones(campus).map((z) => [z.zone.id, z.zone]));
+  const waiting = campus.checkpoints.filter((c) => c.enabled && !inPlay(c, zones.get(c.zoneId)));
+  if (waiting.length) problems.push(`Switched on but not approved for play: ${waiting.map((c) => c.label).join(', ')}.`);
+  return problems;
+};
+
 /** Everything that would stop a match from working on this campus, in plain words. */
 export function campusProblems(campus: Campus, rings: number): string[] {
   const zones = new Map(allZones(campus).map((z) => [z.zone.id, z.zone]));
-  const open = campus.checkpoints.filter((c) => c.enabled && zones.get(c.zoneId)?.kind === 'play');
+  const open = campus.checkpoints.filter((c) => c.enabled && inPlay(c, zones.get(c.zoneId)));
   const inZone = (test: (z: Zone) => boolean) => open.filter((c) => test(zones.get(c.zoneId)!));
   const problems: string[] = [];
   if (open.length < 2) problems.push('Add at least two open stations.');

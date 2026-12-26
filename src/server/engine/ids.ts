@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 /** No 0/O, 1/I/L or U, so that a code read aloud or off paper is never ambiguous. */
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -11,6 +11,20 @@ export const newSecret = (): string => randomBytes(32).toString('base64url');
 
 export type Random = () => number;
 export const secureRandom: Random = () => randomInt(2 ** 32) / 2 ** 32;
+
+/** The same text always gives the same numbers. */
+export function seededRandom(text: string): Random {
+  const seed = createHash('sha256').update(text).digest();
+  let [a, b, c, d] = [seed.readInt32LE(0), seed.readInt32LE(4), seed.readInt32LE(8), seed.readInt32LE(12)];
+  return () => {
+    const t = (((a + b) | 0) + d) | 0;
+    d = (d + 1) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = ((c << 21) | (c >>> 11)) + t | 0;
+    return (t >>> 0) / 2 ** 32;
+  };
+}
 
 export const between = (r: Random, min: number, max: number): number => min + Math.floor(r() * (max - min + 1));
 export const pick = <T>(r: Random, list: readonly T[]): T => list[Math.floor(r() * list.length)]!;

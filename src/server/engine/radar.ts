@@ -40,27 +40,33 @@ function stationSpot(e: Engine, station: Checkpoint): Point | null {
   return station.geo ? offset(station.geo, from) : (e.state.learned?.[station.id] ?? null);
 }
 
-export function track(e: Engine, p: Player, position: Position): void {
+export function track(e: Engine, p: Player, position: Position, wall: number): void {
   const from = origin(e, position);
   if (!from || position.accuracyM > MAX_ACCURACY_M) return;
   if (p.spot && !p.spot.gps && position.accuracyM > GOOD_ACCURACY_M && e.clock - p.spot.at < SCAN_HOLDS_MS) return;
   const at = offset(position, from);
-  p.spot = { x: Math.round(at.x), y: Math.round(at.y), at: e.clock, gps: true, slack: Math.round(position.accuracyM) };
+  p.spot = { x: Math.round(at.x), y: Math.round(at.y), at: e.clock, gps: true, slack: Math.round(position.accuracyM), wall };
 }
 
-export function trackScan(e: Engine, p: Player, station: Checkpoint, position?: Position): void {
+export function trackScan(e: Engine, p: Player, station: Checkpoint, position: Position | undefined, wall: number): void {
   if (position && position.accuracyM <= GOOD_ACCURACY_M) {
     const at = offset(position, origin(e, position)!);
     const learned = (e.state.learned ??= {});
     const old = learned[station.id];
-    if (!old) learned[station.id] = { ...at, n: 1 };
+    if (!old) learned[station.id] = { ...at, n: 1, by: p.id };
     else if (Math.hypot(at.x - old.x, at.y - old.y) < OUTLIER_M) learned[station.id] = { x: old.x + (at.x - old.x) / (old.n + 1), y: old.y + (at.y - old.y) / (old.n + 1), n: Math.min(old.n + 1, 20) };
-    track(e, p, position);
+    if (p.sharing) track(e, p, position, wall);
+    else placeByScan(e, p, station);
     return;
   }
+  if (!placeByScan(e, p, station) && position && p.sharing) track(e, p, position, wall);
+}
+
+/** Where the QR code hangs, which is not a phone's position and is never shown as one. */
+function placeByScan(e: Engine, p: Player, station: Checkpoint): boolean {
   const at = stationSpot(e, station);
   if (at) p.spot = { x: Math.round(at.x), y: Math.round(at.y), at: e.clock, gps: false, slack: MARGIN_M };
-  else if (position) track(e, p, position);
+  return at !== null;
 }
 
 /** People who scanned the same code would stand on one another, so each gets a few metres of their own. */
@@ -72,17 +78,25 @@ export function spotOf(p: Player): SpotView | null {
   return { x: Math.round(x + Math.cos(turn) * aside), y: Math.round(y + Math.sin(turn) * aside), at: Math.round(at / 1000) * 1000, gps };
 }
 
+/** Rivals do not need to know to the metre. Squads get exact positions of their own people with their own view. */
+function roughly(spot: SpotView | null, grid: number): SpotView | null {
+  if (!spot || grid <= 1) return spot;
+  const round = (v: number) => Math.round(v / grid) * grid || 0;
+  return { ...spot, x: round(spot.x), y: round(spot.y) };
+}
+
 /** Everyone in the match, for everyone in the match. */
 export function people(e: Engine): PersonRow[] {
   const s = e.state;
   if (!s.config.hunt) return [];
   return Object.values(s.players).map((p) => {
     const squad = s.squads[p.squadId]!;
-    const last = p.place && !p.place.gps ? p.place : null;
-    const station = last && p.lastStationId ? e.findStation(p.lastStationId) : undefined;
+    // A scan is shown for as long as the check-in counts, and with its age.
+    const last = s.status !== 'ended' && p.lastStationId && p.scannedAt !== undefined && e.clock - p.scannedAt <= s.config.presenceSec * 1000 ? p.scannedAt : null;
+    const station = last !== null ? e.findStation(p.lastStationId!) : undefined;
     return {
       id: p.id, name: p.name, squadId: squad.id, squad: squad.number ?? 0, down: p.hp <= 0,
-      spot: spotOf(p), qr: station && last ? { number: e.qrNumber(station), at: Math.round(last.at / 1000) * 1000 } : null,
+      spot: roughly(spotOf(p), s.config.rivalGridM), qr: station && last !== null ? { number: e.qrNumber(station), at: Math.round(last / 1000) * 1000 } : null,
     };
   });
 }

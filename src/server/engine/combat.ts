@@ -1,5 +1,6 @@
 import { SHOOTER } from '../../shared/constants.ts';
 import type { FireResult } from '../../shared/protocol.ts';
+import { isFull } from './crowd.ts';
 import type { Engine } from './engine.ts';
 import { clue } from './hunt.ts';
 import { LIVE_PREFIX, readLiveBadge, stripPrefix, TAG_PREFIX } from './ids.ts';
@@ -36,13 +37,22 @@ export function penalise(e: Engine, p: Player, damage: number): number {
   return taken;
 }
 
-export function fire(e: Engine, p: Player, squad: Squad, badge: string | undefined): FireResult {
+/** A trigger pulled longer ago than this was held up by a bad connection. Nobody should be hit by the past. */
+const STALE_SHOT_MS = 4_000;
+export const quietUntil = (e: Engine, zoneId: string): number | null =>
+  e.state.quiet?.filter((q) => (q.zoneId === null || q.zoneId === zoneId) && q.from <= e.clock && q.until > e.clock).reduce<number | null>((n, q) => Math.max(n ?? 0, q.until), null) ?? null;
+
+export function fire(e: Engine, p: Player, squad: Squad, badge: string | undefined, at?: number): FireResult {
   const { config } = e.state;
   must(config.shooter, 'no_shooter', 'There is no shooting in this match');
   e.requireRole(p, SHOOTER);
   e.requireActive(p);
   const here = e.requirePresence(p);
   must(here.zone.combat, 'no_combat', `Combat is off in ${here.zone.name}`);
+  must(at === undefined || (e.clock - at <= STALE_SHOT_MS && at - e.clock <= STALE_SHOT_MS), 'stale', 'Your connection was slow, so that shot did not count. No round was used');
+  must(quietUntil(e, here.zone.id) === null, 'quiet', 'No shooting here for now. The Game Master has called a break');
+  must(!isFull(e, here.station), 'crowded', 'Too many people are here to shoot safely. No round was used');
+  must(!p.noTarget, 'opted_out', 'You have opted out of combat, so you cannot shoot either');
   must(p.reloadUntil <= e.clock, 'reloading', 'Still reloading');
   must(p.nextShotAt <= e.clock, 'cooldown', 'The weapon is still cycling');
   must(p.ammo > 0, 'empty', 'Out of ammo. Reload');
@@ -60,6 +70,7 @@ export function fire(e: Engine, p: Player, squad: Squad, badge: string | undefin
   if (target.squadId === p.squadId) return miss('That is your own squad');
   if (target.hp <= 0) return miss(`${target.name} is already down`);
   if (e.presence(target)?.zone.id !== here.zone.id) return miss('That player is not checked in here');
+  if (target.noTarget) return miss(`${target.name} is not taking part in combat`);
   if (target.protectedUntil > e.clock) return miss(`${target.name} is protected for a few seconds`);
 
   const absorbed = Math.min(target.shield, config.damage);
@@ -167,7 +178,39 @@ function stand(e: Engine, target: Player, at: number): void {
   target.hp = e.state.config.recoveryHp;
   target.recoverAt = null;
   target.recovery = null;
+  target.helpers = {};
   target.protectedUntil = at + e.state.config.protectionSec * 1000;
+}
+
+/** Two squad mates can do together what The Clutch does alone. The person who is down does not have to do anything. */
+const HELPERS = 2;
+export const whereDown = (p: Player): string | null => (p.hp === 0 ? p.lastStationId : null);
+export function canHelp(e: Engine, p: Player, target: Player): boolean {
+  if (!e.state.config.helpUp || p.id === target.id || p.squadId !== target.squadId || p.hp <= 0 || target.hp > 0) return false;
+  const here = e.presence(p);
+  const there = whereDown(target);
+  return Boolean(here && there && e.findStation(there)?.zoneId === here.zone.id);
+}
+export function helpUp(e: Engine, p: Player, targetId: string): unknown {
+  e.requireActive(p);
+  must(e.state.config.helpUp, 'off', 'Only The Clutch can revive in this match');
+  const target = e.state.players[targetId];
+  must(target && target.squadId === p.squadId && target.id !== p.id, 'bad_target', 'You can only help your own squad');
+  must(target.hp === 0, 'not_down', `${target.name} is still standing`);
+  e.requirePresence(p);
+  must(canHelp(e, p, target), 'not_here', `Check in at the station where ${target.name} went down`);
+  const window = e.state.config.syncWindowSec * 1000;
+  const helpers = Object.fromEntries(Object.entries(target.helpers ?? {}).filter(([id, at]) => { const q = e.state.players[id]; return at > e.clock - window && q && canHelp(e, q, target); }));
+  helpers[p.id] = e.clock;
+  target.helpers = helpers;
+  if (Object.keys(helpers).length < HELPERS) {
+    e.emit({ squadId: p.squadId }, 'help', `${p.name} is helping ${target.name} up. One more person at that station can finish it within ${e.state.config.syncWindowSec} seconds`, 'info');
+    return { note: 'One more squad mate has to press too' };
+  }
+  for (const id of Object.keys(helpers)) e.player(id).stats.revives += 1;
+  stand(e, target, e.clock);
+  e.emit({ squadId: p.squadId }, 'revived', `${target.name} is back on their feet`, 'good');
+  return { note: `${target.name} is back in play` };
 }
 
 export function recoverPlayers(e: Engine): void {

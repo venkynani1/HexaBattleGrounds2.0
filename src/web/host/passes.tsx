@@ -39,7 +39,7 @@ export function Passes({ view }: { view: HostView }) {
           <li key={s.id} className={s.pass}>
             <span className="grow"><strong>{s.name}</strong> <span className="small soft">{STATE[s.pass] || `${s.solved} of ${match.config.passQrs} QR codes`}</span></span>
             {open && s.pass === 'none' && (
-              <ConfirmButton kind="quiet" label="Give pass" title={`Give ${s.name} a pass?`} confirm="Give pass" onConfirm={() => command({ type: 'givePass', squadId: s.id })}><p>They have solved {s.solved} of {match.config.passQrs} QR codes. Every squad will hear that they earned a pass.</p></ConfirmButton>
+              <ConfirmButton kind="quiet" label="Give pass" title={`Give ${s.name} a pass?`} confirm="Give pass" onConfirm={() => command({ type: 'givePass', squadId: s.id, reason: 'The Game Master decided' })}><p>They have solved {s.solved} of {match.config.passQrs} QR codes. Every squad will hear that they earned a pass.</p></ConfirmButton>
             )}
           </li>
         ))}

@@ -97,4 +97,16 @@ export const WORLD_EVENT_INFO: Record<WorldEventKind, { name: string; blurb: str
   supply_drop: { name: 'Supply drop', blurb: 'The first squads to check in there collect it.' },
 };
 
+/** Events with rules and rewards of their own, on top of the ones above. */
+export const SPECIALS = ['photo', 'golden', 'sync', 'landmark', 'transmission', 'control'] as const;
+export type SpecialKind = (typeof SPECIALS)[number];
+export const SPECIAL_INFO: Record<SpecialKind, { name: string; blurb: string }> = {
+  photo: { name: 'Prop photo', blurb: 'The first entry you accept wins. Squads can type the prop card’s code instead.' },
+  golden: { name: 'Golden QR', blurb: 'One open station turns to gold. The first squad to scan it wins.' },
+  sync: { name: 'Squad sync', blurb: 'All of a squad check in at one station and press together.' },
+  landmark: { name: 'Mystery landmark', blurb: 'A clue leads to a station. Every squad that scans it scores.' },
+  transmission: { name: 'Coded transmission', blurb: 'A puzzle for the whole squad, from anywhere. Not a safety alert.' },
+  control: { name: 'Control zone', blurb: 'Stay checked in at one station for a set time. Rivals there stop the clock.' },
+};
+
 export type MatchStatus = 'lobby' | 'deploy' | 'live' | 'finale' | 'ended';

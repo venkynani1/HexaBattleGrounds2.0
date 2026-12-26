@@ -1,7 +1,9 @@
 import { ORDER_INFO } from '../../shared/constants.ts';
 import type { Order } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
+import { kindOf } from './extras.ts';
 import { knows, nameFor } from './hunt.ts';
+import { tally } from './missions.ts';
 import { matches, normalise, soloPuzzle } from './puzzles.ts';
 import { must } from './state.ts';
 import type { Player, Puzzle, Squad } from './state.ts';
@@ -71,7 +73,13 @@ export function buyHint(e: Engine, p: Player, squad: Squad, missionId?: string):
   e.requireActive(p);
   const cost = e.state.config.points.hint;
   must(squad.score >= cost, 'low_score', `A hint costs ${cost} points. Your squad has ${squad.score}`);
+  const m = hintTarget(squad, missionId);
   const note = revealHint(squad, missionId);
+  if (m !== squad.core) {
+    const [id, mission] = Object.entries(squad.missions).find(([, x]) => x === m)!;
+    mission.paid = (mission.paid ?? 0) + cost;
+    tally(e, mission.own ? kindOf(id) : id, 'hints');
+  }
   e.score(squad, -cost);
   e.emit({ squadId: squad.id }, 'hint', `${p.name} bought a hint for ${cost} points. ${note}`, 'warn', { playerId: p.id, missionId, cost });
   return { note };

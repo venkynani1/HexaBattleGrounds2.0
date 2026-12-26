@@ -4,6 +4,7 @@ import type { CircleView, PlaceView, Position } from '../../shared/protocol.ts';
 import { fallDown, wound } from './combat.ts';
 import type { Engine } from './engine.ts';
 import { PASS_PREFIX, readableCode, stripPrefix } from './ids.ts';
+import { assignCore } from './crowd.ts';
 import { openChallenge } from './operations.ts';
 import { outsideCircle, track } from './radar.ts';
 import { must } from './state.ts';
@@ -19,11 +20,22 @@ const CLUE_COOLDOWN_MS = 90_000;
 
 /* ---------- Positions ---------- */
 
-export function locate(e: Engine, p: Player, on: boolean, position?: Position): unknown {
-  p.sharing = on;
+export function locate(e: Engine, p: Player, on: boolean, position?: Position, consent?: number, wall = 0): unknown {
+  if (!position) {
+    if (on && !p.sharing) p.consent = (p.consent ?? 0) + 1;
+    p.sharing = on;
+    if (!on) {
+      forgetPosition(e, p);
+      // Someone who has to share is not ready without it.
+      if (e.state.status === 'lobby' && e.mustShare(p)) p.ready = false;
+    }
+    return { consent: p.consent ?? 0 };
+  }
+  // Only a player's own, current permission counts. A position that was on its way when it ended is dropped here.
+  if (!on || !p.sharing || (consent !== undefined && consent !== (p.consent ?? 0))) return {};
   // Outside a match, nobody's position is taken.
-  if (!on || !position || !e.state.config.hunt || (e.state.status !== 'deploy' && !e.playing)) return {};
-  track(e, p, position);
+  if (!e.state.config.hunt || (e.state.status !== 'deploy' && !e.playing)) return {};
+  track(e, p, position, wall);
   const old = p.place;
   for (const { floor, fit } of e.fits) {
     const at = fit.place(position);
@@ -31,15 +43,41 @@ export function locate(e: Engine, p: Player, on: boolean, position?: Position): 
     const zone = floor.zones.find((z) => z.kind === 'play' && pointInPolygon(at, z.polygon));
     const outdoors = !old || e.fits.some((f) => f.floor.id === old.floorId);
     if (position.accuracyM > (outdoors ? MAX_ACCURACY_M : LEAVING_ACCURACY_M) || (!outdoors && !zone)) return {};
-    p.place = { floorId: floor.id, zoneId: zone?.id ?? null, x: Math.round(at.x), y: Math.round(at.y), at: e.clock, gps: true, slack: Math.round(position.accuracyM * fit.unitsPerMetre) };
+    p.place = { floorId: floor.id, zoneId: zone?.id ?? null, x: Math.round(at.x), y: Math.round(at.y), at: e.clock, gps: true, slack: Math.round(position.accuracyM * fit.unitsPerMetre), wall };
     return {};
   }
   return {};
 }
 
-export function placeAtStation(e: Engine, p: Player, station: Checkpoint): void {
+/** Removes what the phone's own position told us. What a scan proved is kept apart, and only for as long as it is valid. */
+function forgetPosition(e: Engine, p: Player): void {
+  p.spot = null;
+  // One phone's word for where a station hangs is that phone's position. From two on, it is an average.
+  for (const [id, x] of Object.entries(e.state.learned ?? {})) if (x.by === p.id && x.n === 1) delete e.state.learned![id];
+  if (!p.place?.gps) return;
+  const here = e.presence(p);
+  if (here) placeAtStation(e, p, here.station, p.scannedAt);
+  else p.place = null;
+}
+
+/** Positions do not wait for anyone to withdraw them. The real clock decides, so a long pause does not keep them either. */
+export function forgetOldPositions(e: Engine, wall: number): void {
+  const keep = e.state.config.gpsKeepSec * 1000;
+  const old = (x: { at: number; wall?: number }) => (x.wall ? wall - x.wall > keep : e.clock - x.at > keep);
+  for (const p of Object.values(e.state.players)) {
+    if (p.spot && (p.spot.gps ? old(p.spot) : e.clock - p.spot.at > e.state.config.presenceSec * 1000)) p.spot = null;
+    if (p.place?.gps && old(p.place)) forgetPlace(e, p);
+  }
+}
+function forgetPlace(e: Engine, p: Player): void {
+  const spot = p.spot;
+  forgetPosition(e, p);
+  p.spot = spot;
+}
+
+export function placeAtStation(e: Engine, p: Player, station: Checkpoint, at = e.clock): void {
   const floor = e.floorOf(station.zoneId);
-  p.place = { floorId: floor.id, zoneId: station.zoneId, ...station.position, at: e.clock, gps: false, slack: 0 };
+  p.place = { floorId: floor.id, zoneId: station.zoneId, ...station.position, at, gps: false, slack: 0 };
 }
 
 /** For the Game Master, whose map has the floors on it. */
@@ -152,17 +190,31 @@ export function clue(e: Engine, p: Player, squad: Squad): unknown {
 /* ---------- The pass ---------- */
 
 /** Different QR codes at which the squad has finished at least one mission. */
-export const solvedQrs = (e: Engine, squad: Squad): number =>
-  new Set(Object.entries(squad.missions).flatMap(([id, m]) => (m.status === 'done' ? (e.mission(id)?.checkpointId ?? []) : []))).size;
+export const solvedStations = (e: Engine, squad: Squad): Set<string> =>
+  new Set(Object.entries(squad.missions).flatMap(([id, m]) => (m.status === 'done' && !m.own ? (e.mission(id)?.checkpointId ?? []) : [])));
+export const solvedQrs = (e: Engine, squad: Squad): number => solvedStations(e, squad).size;
 
 export function checkPass(e: Engine, squad: Squad): void {
-  if (e.state.config.hunt && !squad.pass && solvedQrs(e, squad) >= e.state.config.passQrs) grantPass(e, squad);
+  const credits = squad.catchup?.credits ?? 0;
+  if (e.state.config.hunt && !squad.pass && solvedQrs(e, squad) + credits >= e.state.config.passQrs) grantPass(e, squad, credits ? 'catchup' : 'earned');
 }
 
-export function grantPass(e: Engine, squad: Squad): void {
-  squad.pass = { code: readableCode(8), scanned: false };
-  e.emit({ squadId: squad.id }, 'pass', 'You earned the pass! Show it to the Game Master at the Shadow Core before the final challenge', 'good');
-  e.emit({ all: true }, 'pass.news', `${squad.name} earned a pass to the final challenge`, 'warn');
+/** Books one catch-up. A credit beyond what the pass needs would be worth nothing, so it is not given. */
+export function credit(e: Engine, squad: Squad): string {
+  const state = squad.catchup!;
+  state.readyAt = e.clock + e.state.config.challengeCooldownSec * 1000;
+  if (squad.pass || solvedQrs(e, squad) + state.credits >= e.state.config.passQrs) return 'Solved, but your squad has the pass already';
+  state.credits += 1;
+  const note = `Catch-up complete. ${solvedQrs(e, squad) + state.credits} of ${e.state.config.passQrs} towards the pass`;
+  e.emit({ squadId: squad.id }, 'catchup.done', note, 'good', { credits: state.credits });
+  return note;
+}
+
+export function grantPass(e: Engine, squad: Squad, source: 'earned' | 'catchup' | 'host', reason = ''): void {
+  squad.pass = { code: readableCode(8), scanned: false, source, reason };
+  e.emit({ host: true }, 'pass.source', { earned: `${squad.name} earned the pass by solving ${e.state.config.passQrs} QR codes`, catchup: `${squad.name} earned the pass with ${squad.catchup?.credits} catch-up challenges`, host: `The Game Master gave ${squad.name} a pass: ${reason}` }[source], 'info', { squadId: squad.id, source, reason });
+  e.emit({ squadId: squad.id }, 'pass', `You ${source === 'host' ? 'have' : 'earned'} the pass! Show it to the Game Master at the Shadow Core before the final challenge`, 'good');
+  e.emit({ all: true }, 'pass.news', `${squad.name} ${source === 'host' ? 'was given' : 'earned'} a pass to the final challenge`, 'warn');
 }
 
 export function scanPass(e: Engine, text: string): unknown {
@@ -173,9 +225,11 @@ export function scanPass(e: Engine, text: string): unknown {
   const squad = Object.values(squads).find((q) => q.pass?.code === code);
   must(squad?.pass, 'bad_pass', 'That is not a pass from this match');
   must(!squad.pass.scanned, 'already', `${squad.name} is already in`);
-  must(status === 'live' || !challengeAt, 'too_late', 'The final challenge has already started');
+  must(status === 'live' || !challengeAt, 'too_late', `The final challenge started without ${squad.name}. They can still play the side mission`);
   squad.pass.scanned = true;
-  e.emit({ squadId: squad.id }, 'pass.scanned', 'Your pass is accepted. You are in the final challenge', 'good');
+  assignCore(e, squad);
+  const point = squad.coreId && e.content.campus.checkpoints.filter((c) => e.zoneOf(c).core && c.enabled).length > 1 ? `. Your check-in point is ${e.station(squad.coreId).label}` : '';
+  e.emit({ squadId: squad.id }, 'pass.scanned', `Your pass is accepted. You are in the final challenge${point}`, 'good');
   return { note: `${squad.name} is in the final challenge` };
 }
 

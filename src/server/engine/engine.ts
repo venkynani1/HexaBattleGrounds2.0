@@ -1,19 +1,26 @@
 import { BOARD_KINDS } from '../../shared/boards.ts';
-import { allZones, campusProblems, stationNumbers } from '../../shared/campus.ts';
-import type { Checkpoint, Floor, MissionDef, Zone, ZoneRef } from '../../shared/campus.ts';
+import { allZones, campusProblems, inPlay, stationNumbers } from '../../shared/campus.ts';
+import type { Campus, Checkpoint, Floor, MissionDef, Zone, ZoneRef } from '../../shared/campus.ts';
 import { metresBetween, outdoorFits } from '../../shared/geo.ts';
 import { GameConfigSchema } from '../../shared/config.ts';
 import type { GameConfig } from '../../shared/config.ts';
+import { passPlan } from '../../shared/plan.ts';
+import type { PassPlan } from '../../shared/plan.ts';
 import { ITEM_INFO, MAX_SQUADS, ROLES, ROLE_INFO, SHOOTER, SQUAD_SIZE } from '../../shared/constants.ts';
 import type { ItemKind, Role } from '../../shared/constants.ts';
 import type { BoardRow, HostCommand, JoinInput, MatchResults, PlayerCommand, PlayerStats, Tone } from '../../shared/protocol.ts';
 import * as combat from './combat.ts';
-import { newId, newSecret, readableCode, secureRandom, shuffle, signLiveBadge, stripPrefix, STATION_PREFIX, TAG_PREFIX } from './ids.ts';
+import * as crowd from './crowd.ts';
+import * as events from './events.ts';
+import * as extras from './extras.ts';
+import { newId, newSecret, readableCode, secureRandom, signLiveBadge, stripPrefix, STATION_PREFIX, TAG_PREFIX } from './ids.ts';
 import type { Random } from './ids.ts';
 import * as hunt from './hunt.ts';
 import * as missions from './missions.ts';
 import * as operations from './operations.ts';
+import { watchOutlooks } from './outlook.ts';
 import * as radar from './radar.ts';
+import * as readiness from './readiness.ts';
 import * as roles from './roles.ts';
 import { must } from './state.ts';
 import type { GameEvent, MatchContent, MatchState, Player, Squad } from './state.ts';
@@ -37,7 +44,7 @@ export const newPlayer = (squadId: string, name: string, role: Role, config: Gam
 
 export function createMatch(config: GameConfig): MatchState {
   return {
-    id: newId(), code: readableCode(6), status: 'lobby', config, secret: newSecret(),
+    id: newId(), code: readableCode(6), status: 'lobby', config, secret: newSecret(), seed: newSecret(),
     startedWall: null, pausedTotal: 0, pausedWall: null, emergency: false, pauseMessage: '', timeline: null,
     squads: {}, players: {}, shutStations: [], events: [], nextEventAt: 0, drops: [], captures: 0, knockoutLog: {}, hazards: [],
   };
@@ -61,6 +68,7 @@ export class Engine {
   fits: ReturnType<typeof outdoorFits> = [];
   private stationIndex = new Map<string, Checkpoint>();
   private codeIndex = new Map<string, string>();
+  private missionIndex = new Map<string, MissionDef[]>();
 
   constructor(state: MatchState, content: MatchContent, random: Random = secureRandom) {
     this.state = upgrade(state);
@@ -75,6 +83,8 @@ export class Engine {
     this.numbers = stationNumbers(content.campus);
     this.fits = outdoorFits(content.campus);
     this.stationIndex = new Map(content.campus.checkpoints.map((c) => [c.id, c]));
+    this.missionIndex = new Map();
+    for (const m of content.campus.missions) this.missionIndex.set(m.checkpointId, [...(this.missionIndex.get(m.checkpointId) ?? []), m]);
     this.codeIndex = new Map(Object.entries(content.stationCodes).map(([id, code]) => [code, id]));
   }
 
@@ -92,6 +102,7 @@ export class Engine {
   /** Applies everything that is due by now. Safe to call as often as you like. */
   tick(wall: number): void {
     this.clock = this.clockAt(wall);
+    hunt.forgetOldPositions(this, wall);
     if (this.paused || !this.state.timeline || this.state.status === 'ended') return;
     operations.advanceTimeline(this);
     if (!this.playing) return;
@@ -99,6 +110,9 @@ export class Engine {
     hunt.hurtOutside(this);
     missions.expireMissions(this);
     operations.runWorldEvents(this);
+    events.run(this);
+    crowd.watchCrowds(this);
+    watchOutlooks(this);
   }
 
   /** Makes up for a gap in which nothing ran, so that nobody loses time to it. After a long one, the host decides. */
@@ -154,10 +168,13 @@ export class Engine {
   zones(): Zone[] { return [...this.zoneIndex.values()].map((z) => z.zone); }
   qrNumber(station: Checkpoint): number { return this.numbers.get(station.id)!; }
   qrName(station: Checkpoint): string { return `QR ${this.qrNumber(station)}`; }
+  /** Matches from before had no seed of their own. */
+  get seed(): string { return this.state.seed ?? this.state.secret; }
+  missionsAt(stationId: string): MissionDef[] { return (this.missionIndex.get(stationId) ?? []).filter((m) => m.enabled); }
   mission(id: string): MissionDef | undefined { return this.content.campus.missions.find((m) => m.id === id); }
 
   zoneOpen(zone: Zone): boolean {
-    if (zone.kind !== 'play') return false;
+    if (zone.kind !== 'play' || zone.approved === false) return false;
     const { status, timeline } = this.state;
     if (status === 'finale' || status === 'ended') return zone.core;
     if (zone.closesAtRing === 0) return true;
@@ -170,7 +187,7 @@ export class Engine {
     return timeline.rings.find((r) => r.number === zone.closesAtRing)?.at ?? timeline.finaleAt;
   }
   stationOpen(station: Checkpoint): boolean {
-    return station.enabled && !this.state.shutStations.includes(station.id) && this.zoneOpen(this.zoneOf(station));
+    return station.enabled && inPlay(station, this.zoneOf(station)) && !this.state.shutStations.includes(station.id) && this.zoneOpen(this.zoneOf(station));
   }
   openStations(): Checkpoint[] { return this.content.campus.checkpoints.filter((c) => this.stationOpen(c)); }
 
@@ -258,11 +275,12 @@ export class Engine {
     return player;
   }
 
-  setOnline(playerId: string, online: boolean): void {
+  setOnline(playerId: string, online: boolean, wall = 0): void {
     const p = this.state.players[playerId];
     if (!p || p.online === online) return;
     p.online = online;
     p.offlineSince = online ? null : this.clock;
+    p.seenAt = wall || p.seenAt;
   }
 
   removePlayer(p: Player): void {
@@ -271,21 +289,22 @@ export class Engine {
   }
 
   startProblems(): string[] {
-    const { config, squads } = this.state;
-    const problems = campusProblems(this.content.campus, config.ringPercents.length);
-    const all = Object.values(squads);
-    if (all.length === 0) problems.push('No squads have joined yet.');
-    if (!config.practice && all.length === 1) problems.push('A full match needs at least two squads.');
-    if (!config.allowIncompleteSquads) {
-      const short = all.filter((q) => this.members(q.id).length < SQUAD_SIZE);
-      if (short.length) problems.push(`These squads need four members: ${short.map((q) => q.name).join(', ')}.`);
-    }
-    if (config.hunt) {
-      const active = new Set(this.content.campus.missions.filter((m) => m.enabled && this.stationIndex.get(m.checkpointId)?.enabled).map((m) => m.checkpointId));
-      if (active.size < config.passQrs) problems.push(`The pass needs ${config.passQrs} solved QR codes, but only ${active.size} have a mission. Add missions, or lower the number under Rules.`);
-    }
-    return problems;
+    const { config } = this.state;
+    const { campus } = this.content;
+    return [
+      ...campusProblems(campus, config.ringPercents.length), ...readiness.rosterProblems(this),
+      ...(campus.checkpoints.length ? this.passPlan().problems : []), ...crowd.capacityPlan(this).problems,
+    ];
   }
+
+  /** Worked out again only when the map or the rules have changed. */
+  passPlan(): PassPlan {
+    const { campus } = this.content;
+    const { config } = this.state;
+    if (this.planned?.campus !== campus || this.planned.config !== config) this.planned = { campus, config, plan: passPlan(campus, config) };
+    return this.planned.plan;
+  }
+  private planned: { campus: Campus; config: GameConfig; plan: PassPlan } | null = null;
 
   mustShare(p: Player): boolean { return this.state.config.hunt && this.state.config.locationRequired && !p.excused; }
 
@@ -294,13 +313,22 @@ export class Engine {
   command(playerId: string, c: PlayerCommand, wall: number): unknown {
     this.tick(wall);
     const p = this.player(playerId);
+    p.seenAt = wall;
     const squad = this.squad(p.squadId);
     switch (c.type) {
-      case 'ready':
-        must(this.state.status === 'lobby', 'started', 'The match has started');
-        must(!c.ready || !this.mustShare(p) || p.sharing, 'location_off', 'Turn on location first');
-        p.ready = c.ready;
-        return { note: c.ready ? 'You are ready' : 'Not ready' };
+      case 'ready': return readiness.getReady(this, p, c.ready);
+      case 'check':
+        p.check = { camera: c.camera, at: this.clock };
+        // Losing the camera before the start takes the green light away again.
+        if (this.state.status === 'lobby' && readiness.readinessApplies(this) && readiness.issuesOf(this, p).some((i) => i.key === 'scanner' || i.key === 'shooter')) p.ready = false;
+        return { note: c.camera === 'ok' ? 'Your camera works' : 'Your camera is not available' };
+      case 'ack':
+        must(this.paused, 'not_paused', 'Play has resumed');
+        p.ackAt = this.state.pausedWall!;
+        return { note: 'The Game Master can see that you have stopped' };
+      case 'target':
+        p.noTarget = !c.on;
+        return { note: c.on ? 'Rivals can aim at your badge' : 'Nobody can aim at you, and you cannot shoot' };
       case 'role': {
         must(this.state.status === 'lobby', 'started', 'Roles are locked once the match starts');
         const holder = this.members(squad.id).find((m) => m.role === c.role && m.id !== p.id);
@@ -313,16 +341,23 @@ export class Engine {
         must(this.state.status === 'lobby' || this.state.status === 'ended', 'started', 'Ask the Game Master to remove you during a match');
         if (this.state.status === 'lobby') this.removePlayer(p);
         return { note: 'You left the squad' };
-      case 'scan': return this.scan(p, squad, c.code, c.position);
-      case 'locate': return hunt.locate(this, p, c.on, c.position);
+      case 'scan': return this.scan(p, squad, c.code, c.position, wall);
+      case 'locate': return hunt.locate(this, p, c.on, c.position, c.consent, wall);
       case 'bindBadge': return this.bindBadge(p, c.code);
       case 'badge': return this.liveBadge(p);
       case 'mission.start': return missions.start(this, p, squad, c.missionId);
       case 'mission.submit': return missions.submit(this, p, squad, c.missionId, c.answer);
-      case 'fire': return combat.fire(this, p, squad, c.badge);
+      case 'fire': return combat.fire(this, p, squad, c.badge, c.at);
       case 'reload': return combat.reload(this, p);
       case 'heal': return combat.heal(this, p, c.targetId);
       case 'revive': return combat.revive(this, p, c.targetId);
+      case 'help': return combat.helpUp(this, p, c.targetId);
+      case 'catchup.start': return extras.startCatchUp(this, p, squad);
+      case 'side.start': return extras.startSide(this, p, squad);
+      case 'event.start': return events.startTransmission(this, p, squad, c.eventId);
+      case 'event.confirm': return events.confirmSync(this, p, squad, c.eventId);
+      case 'event.answer': return events.answerInstead(this, p, squad, c.eventId, c.answer);
+      case 'event.hint': return events.buyEventHint(this, p, squad, c.eventId);
       case 'recover': return combat.solveRecovery(this, p, c.answer);
       case 'pulse': return combat.pulse(this, p, squad);
       case 'order': return roles.giveOrder(this, p, squad, c.order);
@@ -356,7 +391,7 @@ export class Engine {
     return signLiveBadge(this.state.secret, p.id, this.clock, this.state.config.badgeRotationSec * 1000);
   }
 
-  private scan(p: Player, squad: Squad, text: string, position?: { lat: number; lng: number; accuracyM: number }): unknown {
+  private scan(p: Player, squad: Squad, text: string, position: { lat: number; lng: number; accuracyM: number } | undefined, wall: number): unknown {
     const s = this.state;
     must(!this.paused, 'paused', 'The match is paused');
     must(s.status === 'deploy' || this.playing, 'not_live', 'Stations open when the match starts');
@@ -376,7 +411,10 @@ export class Engine {
     const station = this.station(id);
     must(this.stationOpen(station), 'closed', `${station.label} is closed`);
     if (s.status === 'deploy') {
-      must(squad.spawnId === station.id, 'wrong_spawn', `Your squad deploys at ${this.station(squad.spawnId!).label}`);
+      must(squad.spawnId, 'no_spawn', 'Your spawn has closed. Wait for the match to go live, then start at any open station');
+      must(squad.spawnId === station.id, 'wrong_spawn', `Your squad deploys at ${this.station(squad.spawnId).label}`);
+      const opens = (squad.wave ?? 0) * (s.timeline!.waveMs ?? 0);
+      must(this.clock >= opens, 'wait_turn', `Another group is on its way there first. Your group starts walking in ${Math.ceil((opens - this.clock) / 60_000)} min`);
     }
     must(p.lastStationId === station.id || p.nextStationAt <= this.clock, 'too_soon', 'Take your time. Walk over and scan again in a few seconds');
 
@@ -390,14 +428,19 @@ export class Engine {
       locationChecked = true;
     }
 
+    // The Core has to take everyone who qualified, so it only ever warns.
+    const crowded = p.presence?.stationId !== station.id && s.status !== 'deploy' && crowd.isFull(this, station);
+    must(!crowded || s.config.crowdRule !== 'block' || this.zoneOf(station).core, 'crowded', 'This spot is full right now, going by recent scans. Try another QR code');
+
     p.badScans = 0;
+    p.scannedAt = this.clock;
     p.presence = { stationId: station.id, until: Math.max(this.clock, s.timeline!.liveAt) + s.config.presenceSec * 1000 };
     if (p.lastStationId !== station.id) p.stats.stations += 1;
     p.lastStationId = station.id;
-    if (s.config.hunt) { hunt.placeAtStation(this, p, station); radar.trackScan(this, p, station, position); }
+    if (s.config.hunt) { hunt.placeAtStation(this, p, station); radar.trackScan(this, p, station, position, wall); }
     p.nextStationAt = this.clock + s.config.minTravelSec * 1000;
 
-    const notes = [`Checked in at ${station.label}`];
+    const notes = [`Checked in at ${station.label}`, ...(crowded ? ['It is full here. Leave some room, or try another QR code'] : [])];
     if (s.status === 'deploy' && !p.deployed) {
       p.deployed = true;
       this.score(squad, s.config.points.deployment);
@@ -413,6 +456,7 @@ export class Engine {
       }
     }
     if (this.playing) {
+      notes.push(...events.onScan(this, squad, station.id));
       notes.push(...missions.advanceRelays(this, squad, station.id));
       for (const drop of s.drops) {
         if (drop.stationId === station.id && drop.left > 0 && drop.until > this.clock && !drop.claimedBy.includes(squad.id)) {
@@ -483,15 +527,25 @@ export class Engine {
     this.tick(wall);
     const s = this.state;
     switch (c.type) {
-      case 'config':
+      case 'config': {
         must(s.status === 'lobby', 'started', 'Rules are locked once the match starts');
+        const old = s.config;
         s.config = GameConfigSchema.parse(c.config);
-        for (const p of Object.values(s.players)) { p.hp = s.config.maxHp; p.ammo = s.config.ammo; }
+        const stricter = old.hunt !== s.config.hunt || old.shooter !== s.config.shooter || old.locationRequired !== s.config.locationRequired || old.practice !== s.config.practice;
+        for (const p of Object.values(s.players)) {
+          p.hp = s.config.maxHp;
+          p.ammo = s.config.ammo;
+          if (stricter) readiness.recheck(p, { phone: false });
+        }
         return { note: 'Rules saved' };
+      }
       case 'start': {
         must(s.status === 'lobby', 'started', 'The match has already started');
         const problems = this.startProblems();
         must(problems.length === 0, 'not_ready', problems.join(' '));
+        const unready = readiness.notReady(this);
+        must(unready.length === 0 || c.override, 'not_ready', `Not ready yet: ${unready.slice(0, 8).map(({ player, issues }) => `${player.name} (${issues.map((i) => i.text.toLowerCase()).join(', ')})`).join('. ')}${unready.length > 8 ? `, and ${unready.length - 8} more` : ''}`);
+        if (c.override && unready.length) readiness.override(this, c.override);
         this.begin(wall);
         return { note: 'Deployment has begun' };
       }
@@ -532,7 +586,7 @@ export class Engine {
         const squad = this.squad(c.squadId);
         must(s.config.hunt && this.playing && !s.challengeAt, 'not_live', 'Passes can be given until the final challenge starts');
         must(!squad.pass, 'already', `${squad.name} already has a pass`);
-        hunt.grantPass(this, squad);
+        hunt.grantPass(this, squad, 'host', c.reason);
         return { note: `${squad.name} has a pass. Scan it at the Core` };
       }
       case 'startChallenge':
@@ -544,8 +598,33 @@ export class Engine {
       case 'excuseLocation': {
         const p = this.player(c.playerId);
         p.excused = c.excused;
+        if (!c.excused && !p.sharing) p.ready = false;
         return { note: c.excused ? `${p.name} can play without sharing location` : `${p.name} has to share location again` };
       }
+      case 'allowTyping': {
+        const p = this.player(c.playerId);
+        p.typed = c.allowed;
+        if (!c.allowed && p.check?.camera !== 'ok') p.ready = false;
+        return { note: c.allowed ? `${p.name} can type the code under each QR` : `${p.name} has to scan again` };
+      }
+      case 'event.plan':
+        must(s.status === 'live' && !this.paused, 'not_live', 'Events only run during live play');
+        return { note: events.plan(this, c) };
+      case 'event.cancel': return { note: events.cancelEvent(this, c.eventId) };
+      case 'event.review': return { note: events.review(this, c.photoId, c.approve, c.reason) };
+      case 'quiet': {
+        must(s.config.shooter && s.timeline && s.status !== 'ended', 'no_shooter', 'There is no shooting in this match');
+        const zone = c.zoneId === null ? null : this.findZone(c.zoneId);
+        must(zone !== undefined, 'no_zone', 'That zone does not exist');
+        const from = this.clock + c.startsInSec * 1000;
+        s.quiet = [...(s.quiet ?? []).filter((q) => q.until > this.clock), { id: newId(), zoneId: c.zoneId, from, until: from + c.lengthSec * 1000 }];
+        const where = zone ? `in ${zone.name}` : 'anywhere';
+        this.emit({ all: true }, 'quiet', c.startsInSec ? `No shooting ${where} from minute ${Math.ceil((from - s.timeline.liveAt) / 60_000)}, for ${Math.round(c.lengthSec / 60)} min` : `No shooting ${where} for the next ${Math.max(1, Math.round(c.lengthSec / 60))} min`, 'warn');
+        return { note: `No shooting ${where}` };
+      }
+      case 'quiet.end':
+        s.quiet = (s.quiet ?? []).filter((q) => q.id !== c.quietId);
+        return { note: 'Shooting is allowed there again' };
       case 'triggerEvent':
         must(s.status === 'live' && !this.paused, 'not_live', 'Events only run during live play');
         return { note: operations.triggerEvent(this, c.kind, c.checkpointId) };
@@ -555,7 +634,12 @@ export class Engine {
         if (c.enabled) shut.delete(station.id);
         else shut.add(station.id);
         s.shutStations = [...shut];
-        if (!c.enabled) operations.clearClosedPresence(this);
+        if (!c.enabled) {
+          operations.clearClosedPresence(this);
+          missions.cancelImpossible(this);
+          events.run(this);
+          crowd.moveFromClosedSpawns(this);
+        }
         this.emit({ all: true }, 'station', `${hunt.publicName(this, station)} is now ${c.enabled ? 'open' : 'closed'}`, c.enabled ? 'info' : 'warn');
         return { note: `${station.label} ${c.enabled ? 'opened' : 'closed'}` };
       }
@@ -628,9 +712,9 @@ export class Engine {
     // Presence and cooldown clocks only make sense from here on.
     for (const p of Object.values(s.players)) p.offlineSince = p.online ? null : 0;
 
-    const spawns = shuffle(this.random, this.openStations().filter((c) => this.zoneOf(c).spawn));
-    shuffle(this.random, Object.values(s.squads)).forEach((squad, i) => { squad.spawnId = spawns[i % spawns.length]!.id; });
-    this.emit({ all: true }, 'deploy', 'Deployment has begun. Walk to your spawn station and scan it', 'warn');
+    operations.deploy(this);
+    const groups = Math.max(...Object.values(s.squads).map((q) => q.wave ?? 0)) + 1;
+    this.emit({ all: true }, 'deploy', groups > 1 ? 'Deployment has begun. Squads go in groups. Your screen says when it is your turn to walk' : 'Deployment has begun. Walk to your spawn station and scan it', 'warn');
   }
 
   /* ---------- Standings ---------- */
@@ -664,7 +748,7 @@ export class Engine {
 /** Fills in what a match saved by an earlier version does not have yet. Everything it does have is kept. */
 function upgrade(state: MatchState): MatchState {
   const { config } = state;
-  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined || config.challengeCooldownSec === undefined) state.config = GameConfigSchema.parse(config);
+  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined || config.challengeCooldownSec === undefined || config.helpUp === undefined) state.config = GameConfigSchema.parse(config);
   let last = Math.max(0, ...Object.values(state.squads).map((q) => q.number ?? 0));
   for (const squad of Object.values(state.squads)) squad.number ??= (last += 1);
   // Puzzles that this version cannot draw or check any more. The squad simply starts that mission again.
@@ -672,6 +756,8 @@ function upgrade(state: MatchState): MatchState {
     for (const [id, m] of Object.entries(squad.missions)) if (m.puzzle && ('roleAnswers' in m.puzzle || (m.puzzle.board && !BOARD_KINDS.has(m.puzzle.board.kind)))) delete squad.missions[id];
     if (squad.core && squad.core.stage !== 'captured' && !BOARD_KINDS.has(squad.core.puzzle.board?.kind ?? '')) squad.core = operations.newCore(secureRandom);
   }
+  // A place that an earlier version kept has no time on it, and nobody has agreed to keep it for longer.
+  for (const p of Object.values(state.players)) if (p.sharing === false) { if (p.spot?.gps) p.spot = null; if (p.place?.gps) p.place = null; }
   return state;
 }
 

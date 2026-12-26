@@ -1,9 +1,10 @@
 import type { Board, Try } from './boards.ts';
 import { z } from 'zod';
 import type { Building, Point } from './campus.ts';
-import { ITEMS, ORDERS, ROLES, WORLD_EVENTS } from './constants.ts';
-import type { ItemKind, MatchStatus, MissionType, Role, WorldEventKind } from './constants.ts';
+import { ITEMS, ORDERS, ROLES, SPECIALS, WORLD_EVENTS } from './constants.ts';
+import type { ItemKind, MatchStatus, MissionType, Role, SpecialKind, WorldEventKind } from './constants.ts';
 import type { GameConfig } from './config.ts';
+import type { PassPlan } from './plan.ts';
 
 /* ---------- Player input ---------- */
 
@@ -36,13 +37,30 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('role'), role: z.enum(ROLES) }),
   z.object({ type: z.literal('leave') }),
   z.object({ type: z.literal('scan'), code, position: PositionSchema.optional() }),
-  /** Without a position, this only says whether the phone may share one. */
-  z.object({ type: z.literal('locate'), on: z.boolean(), position: PositionSchema.optional() }),
+  /**
+   * Without a position, this gives or withdraws permission. A position never gives permission: it only counts under the
+   * one it was sent with, so one that arrives late cannot bring back a place that was withdrawn.
+   */
+  z.object({ type: z.literal('locate'), on: z.boolean(), position: PositionSchema.optional(), consent: z.number().int().min(0).optional() }),
+  /** What the equipment check found. The camera itself is off again by the time this is sent. */
+  z.object({ type: z.literal('check'), camera: z.enum(['ok', 'denied', 'none']) }),
+  /** Says that this person has seen the emergency stop. */
+  z.object({ type: z.literal('ack') }),
+  /** Whether rivals may aim at this player. */
+  z.object({ type: z.literal('target'), on: z.boolean() }),
+  z.object({ type: z.literal('help'), targetId: id }),
+  z.object({ type: z.literal('catchup.start') }),
+  z.object({ type: z.literal('side.start') }),
+  z.object({ type: z.literal('event.start'), eventId: id }),
+  z.object({ type: z.literal('event.confirm'), eventId: id }),
+  z.object({ type: z.literal('event.answer'), eventId: id, answer: z.string().trim().min(1).max(80) }),
+  z.object({ type: z.literal('event.hint'), eventId: id }),
   z.object({ type: z.literal('bindBadge'), code }),
   z.object({ type: z.literal('badge') }),
   z.object({ type: z.literal('mission.start'), missionId: id }),
   z.object({ type: z.literal('mission.submit'), missionId: id, answer: z.string().trim().min(1).max(100) }),
-  z.object({ type: z.literal('fire'), badge: code.optional() }),
+  /** `at` is the match clock when the trigger was pressed. A shot that was held up on the way is refused. */
+  z.object({ type: z.literal('fire'), badge: code.optional(), at: z.number().optional() }),
   z.object({ type: z.literal('reload') }),
   z.object({ type: z.literal('heal'), targetId: id }),
   z.object({ type: z.literal('revive'), targetId: id }),
@@ -64,8 +82,22 @@ export const PlayerCommandSchema = z.discriminatedUnion('type', [
 ]);
 export type PlayerCommand = z.infer<typeof PlayerCommandSchema>;
 
+export const PlanEventSchema = z.object({
+  kind: z.enum(SPECIALS), startsInSec: z.number().int().min(0).max(5400), lengthSec: z.number().int().min(60).max(3600).optional(),
+  points: z.number().int().min(0).max(1000).optional(), stationId: id.optional(), squadIds: z.array(id).max(40).optional(), winners: z.number().int().min(1).max(40).optional(),
+  text: z.string().trim().max(200).optional(), hint: z.string().trim().max(200).optional(), answer: z.string().trim().max(40).optional(),
+});
+export type PlanEvent = z.infer<typeof PlanEventSchema>;
+
 export const HostCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('start') }),
+  /** With a reason, a full match starts although some phones are not ready. */
+  z.object({ type: z.literal('start'), override: z.string().trim().min(5).max(200).optional() }),
+  z.object({ type: z.literal('allowTyping'), playerId: id, allowed: z.boolean() }),
+  PlanEventSchema.extend({ type: z.literal('event.plan') }),
+  z.object({ type: z.literal('event.cancel'), eventId: id }),
+  z.object({ type: z.literal('event.review'), photoId: id, approve: z.boolean(), reason: z.string().trim().max(120).default('') }),
+  z.object({ type: z.literal('quiet'), zoneId: id.nullable(), startsInSec: z.number().int().min(0).max(5400), lengthSec: z.number().int().min(30).max(5400) }),
+  z.object({ type: z.literal('quiet.end'), quietId: id }),
   z.object({ type: z.literal('pause') }),
   z.object({ type: z.literal('emergency'), message: z.string().trim().max(200).default('') }),
   z.object({ type: z.literal('resume') }),
@@ -73,7 +105,7 @@ export const HostCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('skipDeployment') }),
   z.object({ type: z.literal('startFinale') }),
   z.object({ type: z.literal('scanPass'), code }),
-  z.object({ type: z.literal('givePass'), squadId: id }),
+  z.object({ type: z.literal('givePass'), squadId: id, reason: z.string().trim().min(3).max(120) }),
   z.object({ type: z.literal('startChallenge') }),
   z.object({ type: z.literal('excuseLocation'), playerId: id, excused: z.boolean() }),
   z.object({ type: z.literal('triggerEvent'), kind: z.enum(WORLD_EVENTS), checkpointId: id.optional() }),
@@ -132,8 +164,10 @@ export interface StationView {
   /** Mission titles, known once the squad has been there, or if the player is The Stalker. */
   missions: { title: string; type: MissionType; points: number; done: boolean }[] | null;
   drop: boolean;
+  /** Going by recent scans, as many people are there as fit. */
+  full: boolean;
   /** What the squad knows about a station it has found. Only in the live location game, which has no floor plan. */
-  spot?: { number: number; label: string; where: string };
+  spot?: { number: number; label: string; where: string; landmark: string; approach: string };
 }
 
 export interface ZoneStateView { open: boolean; closesAt: number | null }
@@ -156,6 +190,10 @@ export interface MissionView extends PuzzleView {
   here: boolean; canSubmit: boolean;
   /** Code breaker: every try so far. */
   tries: Try[];
+  /** Why it cannot start now although the squad is there, in words for the player. */
+  blocked: string | null;
+  /** When the station closes, if that is before the finale. */
+  closesAt: number | null;
   route: { label: string; done: boolean }[];
 }
 
@@ -164,6 +202,29 @@ export interface ClueView { stationId: string; number: number; where: string; te
 export interface MemberView {
   id: string; name: string; role: Role; hp: number; shield: number; ready: boolean; online: boolean;
   recoverAt: number | null; station: string | null; here: boolean; deployed: boolean; spot: SpotView | null; qr: number | null;
+  /** Who is helping this player up. */
+  helpers: string[]; canHelp: boolean;
+}
+
+/** Something about one phone that is not in order, what to do about it, and what happens if the match starts anyway. */
+export interface ReadyIssue { key: 'offline' | 'location' | 'scanner' | 'shooter' | 'ready'; text: string; fix: string; fallback: string }
+
+export interface CapacityPlan {
+  squads: number; people: number; squadsPerWave: number; wavesNeeded: number; waves: number;
+  spawns: { id: string; label: string; capacity: number; zoneCapacity: number | null }[]; problems: string[]; warnings: string[];
+}
+
+/** One squad's way to the pass. `impossible` is arithmetic, `risk` is an estimate of time. */
+export interface OutlookView { state: 'none' | 'passed' | 'ok' | 'risk' | 'impossible'; needed: number; solved: number; credits: number; remaining: number; likely: number }
+
+export interface SpecialView {
+  id: string; kind: SpecialKind; name: string; running: boolean; startsAt: number; until: number; points: number;
+  /** Empty until it starts. */
+  text: string; hint: string | null; hintCost: number | null; won: boolean; forUs: boolean;
+  sync: { confirmed: string[]; needed: number } | null;
+  hold: { station: string; heldMs: number; needMs: number; contested: boolean; holding: boolean } | null;
+  photo: { status: 'none' | 'pending' | 'approved' | 'rejected'; seq: number | null; reason: string; canType: boolean; lockedUntil: number } | null;
+  started: boolean;
 }
 
 export interface PlayerView {
@@ -172,15 +233,22 @@ export interface PlayerView {
     liveAt: number; finaleAt: number; endAt: number; nextRing: { number: number; at: number; warned: boolean } | null; ringsClosed: number;
     /** When the final challenge starts by itself, and when it did start. */
     challengeDue: number | null; challengeAt: number | null;
+    /** Squads with a pass that nobody has scanned yet. */
+    waiting: number;
   };
   clock: ClockView;
   me: {
     id: string; name: string; role: Role; hp: number; shield: number; ready: boolean;
     ammo: number; nextShotAt: number; reloadUntil: number; skillAt: number; reviveAt: number; pulseAt: number;
     recoverAt: number | null; recovery: { prompt: string; retryAt: number; used: boolean } | null;
-    protectedUntil: number; presence: { stationId: string; zoneId: string; label: string; until: number; combat: boolean } | null;
+    protectedUntil: number; presence: { stationId: string; zoneId: string; label: string; until: number; combat: boolean; full: boolean; quietUntil: number | null } | null;
     /** Whether the server has heard that this phone shares its location, and whether it has to. */
     sharing: boolean; mustShare: boolean;
+    /** Sent along with every position. See `locate`. */
+    consent: number;
+    /** What still keeps this phone from being ready for a full match. */
+    issues: ReadyIssue[];
+    camera: 'ok' | 'denied' | 'none' | null; typed: boolean; noTarget: boolean; acked: boolean;
     /** Set while outside the zone: when the next loss of health comes. */
     zoneHitAt: number | null;
     nextStationAt: number; badgeNumber: number | null; exposed: boolean;
@@ -195,7 +263,15 @@ export interface PlayerView {
     photo: { id: string; by: string } | null;
     canPhoto: boolean;
     /** Progress towards the pass, and the pass itself once earned. */
-    pass: { solved: number; needed: number; code: string | null; scanned: boolean } | null;
+    pass: { solved: number; needed: number; credits: number; code: string | null; scanned: boolean } | null;
+    outlook: OutlookView | null;
+    /** Catch-ups this squad may do now, and when the next one can start. */
+    catchUp: { left: number; readyAt: number; running: boolean } | null;
+    side: { readyAt: number; running: boolean } | null;
+    /** When this squad may walk to its spawn, and by when it should be there. */
+    wave: { number: number; of: number; from: number; until: number } | null;
+    /** Where this squad checks in at the Core. */
+    corePoint: string | null;
     clues: ClueView[];
     /** How many open QR codes the squad has yet to find. */
     unfound: number;
@@ -214,6 +290,7 @@ export interface PlayerView {
   series: { done: number; total: number; readyAt: number } | null;
   events: { id: string; kind: WorldEventKind; until: number; text: string; broadcast?: { prompt: string; solved: boolean; lockedUntil: number } }[];
   drops: { id: string; stationId: string; label: string; until: number; left: number; claimed: boolean }[];
+  specials: SpecialView[];
   pulse: { until: number; zones: { zoneId: string; count: number }[] } | null;
   signals: number | null;
   core: (PuzzleView & {
@@ -228,14 +305,31 @@ export interface HostPlayerView {
   id: string; name: string; role: Role; squadId: string; hp: number; ammo: number; online: boolean; ready: boolean;
   station: string | null; stationId: string | null; presenceUntil: number | null; recoverAt: number | null; badgeNumber: number | null; stats: PlayerStats;
   sharing: boolean; excused: boolean; outside: boolean; place: PlaceView | null;
+  issues: ReadyIssue[]; camera: 'ok' | 'denied' | 'none' | null; typed: boolean; noTarget: boolean;
+  /** Wall-clock time of the last sign of life, and of the last scan on the match clock. */
+  seenAt: number | null; scannedAt: number | null;
+  /** Whether they have confirmed the emergency stop that is on now. */
+  acked: boolean;
+}
+
+export interface TallyView { id: string; title: string; started: number; solved: number; timeout: number; jammed: number; cancelled: number; wrong: number; hints: number; averageMs: number | null }
+
+export interface HostSpecialView {
+  id: string; kind: SpecialKind; name: string; status: 'planned' | 'running' | 'ended' | 'cancelled'; startsAt: number; until: number; points: number;
+  station: string | null; text: string; answer: string | null; squads: string[] | null; winners: { squad: string; points: number }[]; contested: boolean; holding: { squad: string; heldMs: number }[];
+  photos: { id: string; kind: 'photo' | 'text'; text: string; squadId: string; squad: string; by: string; seq: number; at: number; status: 'pending' | 'approved' | 'rejected'; reason: string; won: boolean }[];
 }
 export interface HostView {
   match: PlayerView['match'];
   clock: ClockView;
   board: BoardRow[];
-  squads: { id: string; number: number; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string; photo: string | null; solved: number; pass: 'none' | 'earned' | 'scanned' }[];
+  squads: { id: string; number: number; name: string; code: string; score: number; items: number; spawn: string | null; missionsDone: number; coreStage: string; photo: string | null; solved: number; pass: 'none' | 'earned' | 'scanned';
+    passSource: 'earned' | 'catchup' | 'host' | null; passReason: string; outlook: OutlookView; wave: number; corePoint: string | null;
+    active: { title: string; station: string; startedAt: number; deadline: number | null; attempts: number }[]; coreSynced: number }[];
   players: HostPlayerView[];
-  stations: { id: string; label: string; zoneId: string; enabled: boolean; open: boolean; players: number }[];
+  stations: { id: string; number: number; label: string; zoneId: string; enabled: boolean; open: boolean; players: number; capacity: number; full: boolean; closesAt: number | null; running: string[] }[];
+  /** Zones with a limit of their own. */
+  crowds: { id: string; name: string; players: number; capacity: number }[];
   zones: Record<string, ZoneStateView>;
   circle: CircleView | null;
   hazards: { id: string; at: number; player: string; station: string | null; message: string; cleared: boolean }[];
@@ -244,6 +338,22 @@ export interface HostView {
   /** Whether the game knows where the middle of the safe circle is. */
   centred: boolean;
   problems: string[];
+  /** What the Game Master may start in spite of, with a reason. */
+  unready: number;
+  plan: PassPlan; capacity: CapacityPlan;
+  specials: HostSpecialView[];
+  quiet: { id: string; zone: string | null; from: number; until: number }[];
+  tally: TallyView[];
+  /** The server's own time, for the ages of wall-clock times. */
+  wall: number;
+}
+
+/** What would change if a draft or an earlier version became the current campus. */
+export interface CampusReport {
+  stations: number; open: number; missions: number; waiting: number; restricted: number;
+  /** No match can start with these, no full match can start with `review`, and `warnings` only say what may go wrong. */
+  problems: string[]; review: string[]; warnings: string[];
+  added: string[]; removed: string[]; postersKept: number; renumbered: string[];
 }
 
 export interface FeedEntry { seq: number; at: number; type: string; text: string }

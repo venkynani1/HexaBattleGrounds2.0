@@ -1,10 +1,12 @@
 import { ITEMS, ITEM_INFO, ROLE_INFO, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { ItemKind, WorldEventKind } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
+import { assignCore, assignSpawns } from './crowd.ts';
+import { endAll, surprise } from './events.ts';
 import { challengeDue, nameFor, publicName, startChallenge } from './hunt.ts';
 import { newId, pick } from './ids.ts';
 import type { Random } from './ids.ts';
-import { maySubmit, wrong } from './missions.ts';
+import { cancel, cancelImpossible, expireMissions, maySubmit, wrong } from './missions.ts';
 import { makePuzzle, matches, soloPuzzle, solves } from './puzzles.ts';
 import { closingNumbers } from './radar.ts';
 import { must } from './state.ts';
@@ -22,9 +24,12 @@ export function advanceTimeline(e: Engine): void {
   if (s.status === 'live') {
     for (const ring of t.rings) {
       if (!ring.closed && e.clock >= ring.at) {
+        // Whatever ran out before the zone closed did so at an open station.
+        expireMissions(e, ring.at);
         ring.closed = true;
         ring.warned = true;
         clearClosedPresence(e);
+        cancelImpossible(e);
         e.emit({ all: true }, 'ring', `The safe zone has shrunk. ${closingNames(e, ring.number)} closed`, 'bad');
       } else if (!ring.warned && e.clock >= ring.at - s.config.ringWarningSec * 1000) {
         ring.warned = true;
@@ -32,7 +37,7 @@ export function advanceTimeline(e: Engine): void {
         e.emit({ all: true }, 'ring.warning', `The safe zone is about to shrink. ${names} will close. No need to rush`, 'warn');
       }
     }
-    if (e.clock >= t.finaleAt) beginFinale(e);
+    if (e.clock >= t.finaleAt) { expireMissions(e, t.finaleAt); beginFinale(e); }
   }
   const due = challengeDue(e);
   if (due !== null && e.clock >= due) startChallenge(e);
@@ -81,8 +86,10 @@ export function endMatch(e: Engine): void {
   s.pauseMessage = '';
   s.events = [];
   s.drops = [];
+  s.quiet = [];
+  endAll(e);
   // Positions are for playing with, so nothing of them outlives the match.
-  for (const p of Object.values(s.players)) { p.place = null; p.spot = null; p.zoneHitAt = null; }
+  for (const p of Object.values(s.players)) { p.place = null; p.spot = null; p.zoneHitAt = null; p.presence = null; delete p.scannedAt; }
   s.origin = null;
   s.learned = {};
   const top = e.board().filter((r) => r.rank === 1);
@@ -103,7 +110,9 @@ export function runWorldEvents(e: Engine): void {
   // An event that the finale would cut short is only confusing.
   if (e.clock + s.config.eventLengthSec * 1000 > s.timeline!.finaleAt) return;
   const kinds: WorldEventKind[] = ['supply_drop', 'supply_drop', 'double_points', 'broadcast', 'field_hospital', 'blackout'];
-  triggerEvent(e, pick(e.random, kinds));
+  // Every other one is a surprise event with rules of its own, where the match has those.
+  if (s.config.surpriseEvents && e.random() < 0.5) surprise(e);
+  else triggerEvent(e, pick(e.random, kinds));
 }
 
 export function triggerEvent(e: Engine, kind: WorldEventKind, checkpointId?: string): string {
@@ -165,8 +174,12 @@ function beginFinale(e: Engine): void {
   s.status = 'finale';
   s.events = [];
   s.drops = [];
+  endAll(e);
   for (const squad of Object.values(s.squads)) {
-    for (const [id, m] of Object.entries(squad.missions)) if (m.status !== 'done') delete squad.missions[id];
+    for (const [id, m] of Object.entries(squad.missions)) {
+      if (m.status === 'active') cancel(e, squad, id, 'the finale has begun');
+      else if (m.status !== 'done') delete squad.missions[id];
+    }
     if (!s.config.hunt) openChallenge(e, squad);
   }
   clearClosedPresence(e);
@@ -177,7 +190,18 @@ function beginFinale(e: Engine): void {
 export const newCore = (random: Random): SquadCore => ({
   stage: 'breach', puzzle: makePuzzle({ type: 'guards', difficulty: 2 }, random)!, attempts: 0, lockedUntil: 0, synced: {}, place: null, award: null,
 });
-export function openChallenge(e: Engine, squad: Squad): void { squad.core = newCore(e.random); }
+export function openChallenge(e: Engine, squad: Squad): void {
+  squad.core = newCore(e.random);
+  if (!squad.coreId) assignCore(e, squad);
+}
+
+/** Sends every squad to a spawn, and moves the start of play back when they go in groups. */
+export function deploy(e: Engine): void {
+  const waves = assignSpawns(e);
+  const t = e.state.timeline!;
+  t.waveMs = t.liveAt;
+  if (waves > 1) shiftTimeline(e, (waves - 1) * t.waveMs);
+}
 
 export const coreNeeded = (e: Engine, squad: Squad): number => e.minPresent(squad.id, e.state.config.finaleMinPresent);
 

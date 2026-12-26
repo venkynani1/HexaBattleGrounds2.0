@@ -27,6 +27,14 @@ export const GameConfigSchema = z
     zoneGraceSec: int(0, 600, 60),
     /** How far the safe circle reaches at the start, in metres, until the game knows where every station is. */
     zoneRadiusM: int(60, 2000, 300),
+    /** A phone's last position is forgotten after this long without a new one, whatever the reason. */
+    gpsKeepSec: int(30, 600, 120),
+    /** Rivals' positions are rounded to squares this wide, in metres. 0 shows them as exactly as phones report them. */
+    rivalGridM: int(0, 100, 10),
+    /** Lets a squad that can no longer reach enough QR codes make up the missing ones with catch-up challenges. */
+    catchUp: z.boolean().default(true),
+    /** Offers squads without a pass one optional side mission during the final challenge. */
+    sideMission: z.boolean().default(true),
     /** Time to gather at the Core and have passes scanned before the final challenge starts for everyone at once. */
     gatherSec: int(0, 900, 180),
 
@@ -35,6 +43,22 @@ export const GameConfigSchema = z
 
     /** A squad gets the challenges at a station one at a time, with this wait after each one, solved or failed. */
     challengeCooldownSec: int(0, 1800, 180),
+
+    /** Time limits for Hard, Expert and Insane challenges, in seconds. 0 uses each challenge's own. A mission's own limit always wins. */
+    levelLimitSec: z.tuple([z.number().int().min(0).max(1800), z.number().int().min(0).max(1800), z.number().int().min(0).max(1800)]).default([0, 0, 0]),
+    /** A challenge only starts if its whole time limit and this much walking time fit in before its station closes. */
+    walkBufferSec: int(0, 600, 30),
+    /** What the pass preview and the courier check count as a normal walk between two stations. */
+    walkSec: int(0, 900, 90),
+    /** Writes the squad's name across its challenges, which makes shared screenshots easy to trace. */
+    watermark: z.boolean().default(false),
+
+    /** People who may be at one station at a time, unless the station has a number of its own on the campus map. */
+    stationCapacity: int(4, 400, 16),
+    /** `block` turns squads away from a full station. `warn` only tells them and the Game Master. */
+    crowdRule: z.enum(['warn', 'block']).default('warn'),
+    /** Squads may be sent to their spawns in this many groups, one after the other. Each group gets the full deployment time. */
+    spawnWaves: int(1, 4, 1),
 
     /** Health lost by the whole squad when a challenge fails, and by the person who enters a wrong answer. */
     failDamage: int(0, 100, 20),
@@ -74,6 +98,12 @@ export const GameConfigSchema = z
     eventEverySec: int(30, 1800, 480),
     eventLengthSec: int(20, 900, 240),
     supplyClaims: int(1, 10, 3),
+    /** Also starts golden codes, squad syncs, landmarks, transmissions and control zones by itself. Photo events are always started by hand. */
+    surpriseEvents: z.boolean().default(false),
+    /** How long a squad has to hold a control zone. */
+    holdSec: int(20, 900, 120),
+    /** Two squad mates at a station can help a knocked-out one up. */
+    helpUp: z.boolean().default(true),
 
     /** Added to the LinkedIn post that players can share afterwards: people to tag, pages and hashtags. */
     postTags: z.string().trim().max(400).default(''),
@@ -87,6 +117,9 @@ export const GameConfigSchema = z
         broadcast: int(0, 500, 60),
         /** What The Boss pays, from the squad's score, for one hint. */
         hint: int(0, 500, 30),
+        /** For squads without a pass, during the final. Worth much less than the final itself. */
+        side: int(0, 500, 100),
+        events: z.object({ photo: int(0, 1000, 150), golden: int(0, 1000, 250), sync: int(0, 1000, 200), landmark: int(0, 1000, 100), transmission: int(0, 1000, 120), control: int(0, 1000, 200) }).prefault({}),
         coreFirst: int(0, 2000, 500),
         coreStep: int(0, 500, 50),
         coreMinimum: int(0, 2000, 200),
@@ -123,4 +156,13 @@ export const practiceConfig = (): GameConfig =>
     eventLengthSec: 90,
     gatherSec: 45,
     challengeCooldownSec: 20,
+    levelLimitSec: [150, 150, 150],
+    walkBufferSec: 10,
+    walkSec: 20,
+  });
+
+/** The rules for the full event on the Siruseri campus. The camera shooter stays off until the Game Master turns it on. */
+export const siruseriConfig = (): GameConfig =>
+  GameConfigSchema.parse({
+    durationMin: 75, deploymentSec: 360, passQrs: 7, challengeCooldownSec: 180, levelLimitSec: [180, 240, 300], shooter: false, surpriseEvents: true,
   });

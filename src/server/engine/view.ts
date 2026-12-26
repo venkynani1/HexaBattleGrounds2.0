@@ -1,16 +1,23 @@
 import { ROLES } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { MissionDef } from '../../shared/campus.ts';
-import { WORLD_EVENT_INFO } from '../../shared/constants.ts';
-import type { CampusView, HostView, MissionView, PuzzleView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
+import { SPECIAL_INFO, SQUAD_SIZE, WORLD_EVENT_INFO } from '../../shared/constants.ts';
+import type { CampusView, HostSpecialView, HostView, SpecialView, TallyView, MissionView, PuzzleView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
+import { canHelp, quietUntil } from './combat.ts';
+import { capacityOf, capacityPlan, isFull, occupancy } from './crowd.ts';
+import type { Occupancy } from './crowd.ts';
 import type { Engine } from './engine.ts';
+import { eligible, specials } from './events.ts';
+import { CATCH_UP, catchUpLeft, EVENT_PREFIX, SIDE, sideOpen } from './extras.ts';
+import { outlook } from './outlook.ts';
+import { issuesOf, notReady } from './readiness.ts';
 import { challengeDue, circleView, exactPlace, isOutside, knows, publicName, solvedQrs, whereIs } from './hunt.ts';
-import { limitOf, maySubmit, seriesAt } from './missions.ts';
+import { blockText, defOf, endsAt, limitOf, maySubmit, seriesAt, startBlock } from './missions.ts';
 import { closingNumbers, radarCircle, spotOf } from './radar.ts';
 import { canPhoto } from './photo.ts';
 import { hintsLeft } from './roles.ts';
 import { coreNeeded, presentAtCore } from './operations.ts';
-import type { Player, Puzzle, Squad } from './state.ts';
+import type { Player, Puzzle, Special, Squad } from './state.ts';
 
 /*
  * The only way state leaves the server. Views are built field by field, never by copying state, so a secret has to
@@ -38,6 +45,7 @@ function matchView(e: Engine): PlayerView['match'] {
     nextRing: next && s.status !== 'finale' && s.status !== 'ended' ? { number: next.number, at: next.at, warned: next.warned } : null,
     ringsClosed: t?.rings.filter((r) => r.closed).length ?? 0,
     challengeDue: challengeDue(e), challengeAt: s.challengeAt ?? null,
+    waiting: s.config.hunt ? Object.values(s.squads).filter((q) => q.pass && !q.pass.scanned).length : 0,
   };
 }
 
@@ -61,9 +69,12 @@ function missionView(e: Engine, p: Player, squad: Squad, def: MissionDef, here: 
   const active = m?.status === 'active';
   const puzzle = active ? m.puzzle : null;
   const relay = def.type === 'relay' && active;
+  const station = e.findStation(def.checkpointId);
+  const block = active || m?.status === 'done' ? null : startBlock(e, def);
   return {
     id: def.id, type: def.type, title: def.title, brief: def.brief, points: def.points, difficulty: def.difficulty,
-    minPresent: e.minPresent(squad.id, def.minPresent), timeLimitSec: limitOf(def),
+    minPresent: e.minPresent(squad.id, def.minPresent), timeLimitSec: limitOf(e, def),
+    blocked: block && blockText(e, squad, def, block), closesAt: station ? endsAt(e, station) : null,
     status: m?.status ?? 'available', deadline: m?.deadline ?? null, lockedUntil: m?.lockedUntil ?? 0, retryAt: active || series.readyAt <= e.clock ? null : series.readyAt, nth: series.defs.findIndex((d) => d.id === def.id) + 1, total: series.defs.length,
     ...puzzleView(e, p, squad, puzzle), here, hint: m?.hint ?? '', tries: puzzle ? (m?.tries ?? []) : [],
     hintsLeft: m && puzzle ? hintsLeft(m) : 0,
@@ -85,6 +96,8 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
   const squad = s.squads[p.squadId]!;
   const members = e.members(squad.id);
   const here = e.presence(p);
+  const crowd = occupancy(e);
+  const quiet = here && s.config.shooter ? quietUntil(e, here.zone.id) : null;
   const defs = e.content.campus.missions.filter((m) => m.enabled);
   const acts = (role: Role) => p.role === role || e.roleAbsent(squad.id, role);
   const scoutSees = p.role === 'scout' && s.status !== 'lobby';
@@ -96,15 +109,16 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
       missions: visited || scoutSees
         ? defs.filter((m) => m.checkpointId === c.id).map((m) => ({ title: m.title, type: m.type, points: m.points, done: squad.missions[m.id]?.status === 'done' }))
         : null,
-      drop: s.drops.some((d) => d.stationId === c.id && d.left > 0),
-      ...(s.config.hunt ? { spot: { number: e.qrNumber(c), label: c.label, where: whereIs(e, c) } } : {}),
+      drop: s.drops.some((d) => d.stationId === c.id && d.left > 0), full: isFull(e, c, crowd),
+      ...(s.config.hunt ? { spot: { number: e.qrNumber(c), label: c.label, where: whereIs(e, c), landmark: c.landmark ?? '', approach: c.approach ?? '' } } : {}),
     };
   });
 
   const series = here ? seriesAt(e, squad, here.station.id) : null;
-  const missions = s.status !== 'live' ? [] : defs
+  const own = Object.values(squad.missions).flatMap((m) => (m.own && m.status === 'active' ? [m.own] : []));
+  const missions = [...own.map((m) => missionView(e, p, squad, m, m.checkpointId === '' || m.checkpointId === here?.station.id)), ...(s.status !== 'live' ? [] : defs
     .filter((m) => squad.missions[m.id]?.status === 'active' || m.id === series?.next?.id)
-    .map((m) => missionView(e, p, squad, m, m.checkpointId === here?.station.id));
+    .map((m) => missionView(e, p, squad, m, m.checkpointId === here?.station.id)))];
 
   const ring = s.status === 'live' ? s.timeline?.rings.find((r) => !r.closed) : undefined;
   const rivals = p.role === 'scout' && here
@@ -119,10 +133,12 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
       reloadUntil: p.reloadUntil, skillAt: p.skillAt, reviveAt: p.reviveAt, pulseAt: p.pulseAt, recoverAt: p.recoverAt,
       recovery: p.recovery && { prompt: p.recovery.prompt, retryAt: p.recovery.retryAt, used: p.recovery.used },
       protectedUntil: p.protectedUntil,
-      presence: here && { stationId: here.station.id, zoneId: here.zone.id, label: here.station.label, until: here.until, combat: here.zone.combat && s.config.shooter },
-      sharing: p.sharing ?? false, mustShare: e.mustShare(p), zoneHitAt: p.zoneHitAt ?? null,
+      presence: here && { stationId: here.station.id, zoneId: here.zone.id, label: here.station.label, until: here.until, combat: here.zone.combat && s.config.shooter && quiet === null, full: isFull(e, here.station, crowd), quietUntil: quiet },
+      sharing: p.sharing ?? false, mustShare: e.mustShare(p), consent: p.consent ?? 0,
+      issues: s.status === 'lobby' ? issuesOf(e, p) : [], camera: p.check?.camera ?? null, typed: p.typed ?? false, noTarget: p.noTarget ?? false,
+      acked: s.pausedWall !== null && p.ackAt === s.pausedWall, zoneHitAt: p.zoneHitAt ?? null,
       nextStationAt: p.nextStationAt, badgeNumber: p.badgeTag ? (e.content.badgeTags[p.badgeTag] ?? null) : null,
-      exposed: Boolean(s.config.shooter && here?.zone.combat && e.playing && p.hp > 0), stats: p.stats,
+      exposed: Boolean(s.config.shooter && here?.zone.combat && quiet === null && !p.noTarget && e.playing && p.hp > 0), stats: p.stats,
     },
     squad: {
       id: squad.id, number: squad.number ?? 0, name: squad.name, code: squad.code, score: squad.score, spawnId: squad.spawnId,
@@ -131,6 +147,7 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
         return {
           id: m.id, name: m.name, role: m.role, hp: m.hp, shield: m.shield, ready: m.ready, online: m.online, recoverAt: m.recoverAt,
           station: at?.station.label ?? null, here: Boolean(at && here && at.zone.id === here.zone.id), deployed: m.deployed, spot: s.config.hunt ? spotOf(m) : null, qr: s.config.hunt && at ? e.qrNumber(at.station) : null,
+          helpers: m.hp > 0 ? [] : Object.entries(m.helpers ?? {}).filter(([, t]) => t > e.clock - s.config.syncWindowSec * 1000).map(([id]) => id), canHelp: canHelp(e, p, m),
         };
       }),
       items: Object.entries(squad.items).filter(([, n]) => n > 0).map(([kind, count]) => ({ kind: kind as keyof Squad['items'], count })),
@@ -139,7 +156,12 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
       marked: squad.marked ?? null,
       photo: squad.photo ?? null,
       canPhoto: canPhoto(e, p),
-      pass: s.config.hunt && s.status !== 'lobby' ? { solved: solvedQrs(e, squad), needed: s.config.passQrs, code: squad.pass?.code ?? null, scanned: squad.pass?.scanned ?? false } : null,
+      pass: s.config.hunt && s.status !== 'lobby' ? { solved: solvedQrs(e, squad), needed: s.config.passQrs, credits: squad.catchup?.credits ?? 0, code: squad.pass?.code ?? null, scanned: squad.pass?.scanned ?? false } : null,
+      outlook: s.config.hunt && s.status === 'live' ? outlook(e, squad) : null,
+      catchUp: catchUpView(e, squad),
+      side: sideOpen(e, squad) ? { readyAt: squad.side?.readyAt ?? 0, running: Boolean(squad.missions[SIDE]) } : null,
+      wave: waveView(e, squad),
+      corePoint: squad.coreId ? (e.findStation(squad.coreId)?.label ?? null) : null,
       clues: (squad.clues ?? []).flatMap((id) => {
         const c = e.findStation(id);
         if (!c || squad.visited.includes(id) || !e.stationOpen(c)) return [];
@@ -162,11 +184,59 @@ export function playerView(e: Engine, playerId: string): PlayerView | null {
     drops: s.drops.filter((d) => d.left > 0).map((d) => ({
       id: d.id, stationId: s.config.hunt && !squad.visited.includes(d.stationId) && squad.spawnId !== d.stationId ? '' : d.stationId, label: routeName(e, squad, d.stationId), until: d.until, left: d.left, claimed: d.claimedBy.includes(squad.id),
     })),
+    specials: specials(e).filter((ev) => ev.status === 'running' || (ev.status === 'planned' && ev.startsAt - e.clock < 300_000) || ev.photos.some((x) => x.squadId === squad.id)).map((ev) => specialView(e, p, squad, ev)),
     pulse: squad.pulse,
     signals: rivals,
     core: s.status === 'finale' && squad.core ? coreView(e, p, squad) : null,
   };
 }
+
+function catchUpView(e: Engine, squad: Squad): PlayerView['squad']['catchUp'] {
+  const left = catchUpLeft(e, squad);
+  const running = Boolean(squad.missions[CATCH_UP]);
+  return left || running ? { left, readyAt: squad.catchup?.readyAt ?? 0, running } : null;
+}
+
+function waveView(e: Engine, squad: Squad): PlayerView['squad']['wave'] {
+  const t = e.state.timeline;
+  if (e.state.status !== 'deploy' || !t?.waveMs) return null;
+  const of = Math.max(1, Math.round(t.liveAt / t.waveMs));
+  const number = squad.wave ?? 0;
+  return of < 2 ? null : { number: number + 1, of, from: number * t.waveMs, until: (number + 1) * t.waveMs };
+}
+
+function specialView(e: Engine, p: Player, squad: Squad, ev: Special): SpecialView {
+  const mine = ev.entries[squad.id];
+  const on = ev.status === 'running';
+  const forUs = eligible(ev, squad);
+  const photo = ev.photos.filter((x) => x.squadId === squad.id).at(-1);
+  const since = e.clock - e.state.config.syncWindowSec * 1000;
+  const station = ev.stationId ? e.findStation(ev.stationId) : undefined;
+  return {
+    id: ev.id, kind: ev.kind, name: SPECIAL_INFO[ev.kind].name, running: on, startsAt: ev.startsAt, until: ev.until, points: ev.points,
+    text: ev.status === 'planned' ? '' : ev.text, hint: mine?.hint ? ev.hint : null, hintCost: on && forUs && ev.hint && !mine?.hint ? e.state.config.points.hint : null,
+    won: Boolean(mine?.won), forUs, started: Boolean(squad.missions[EVENT_PREFIX + ev.id]),
+    sync: on && ev.kind === 'sync' ? { confirmed: Object.entries(mine?.confirmed ?? {}).filter(([, at]) => at > since).map(([id]) => id), needed: e.minPresent(squad.id, SQUAD_SIZE) } : null,
+    hold: on && ev.kind === 'control' && station ? { station: knows(e, squad, station) ? station.label : e.qrName(station), heldMs: Math.floor((mine?.held ?? 0) / 1000) * 1000, needMs: e.state.config.holdSec * 1000, contested: ev.contested ?? false, holding: e.presence(p)?.station.id === station.id } : null,
+    photo: ev.kind === 'photo' ? { status: photo?.status ?? 'none', seq: photo?.seq ?? null, reason: photo?.reason ?? '', canType: true, lockedUntil: mine?.lockedUntil ?? 0 } : null,
+  };
+}
+
+function hostSpecial(e: Engine, ev: Special): HostSpecialView {
+  const name = (id: string) => e.state.squads[id]?.name ?? 'A squad that left';
+  return {
+    id: ev.id, kind: ev.kind, name: SPECIAL_INFO[ev.kind].name, status: ev.status, startsAt: ev.startsAt, until: ev.until, points: ev.points,
+    station: ev.stationId ? (e.findStation(ev.stationId)?.label ?? null) : null, text: ev.text, answer: ev.answer, squads: ev.squadIds?.map(name) ?? null,
+    winners: Object.entries(ev.entries).flatMap(([id, x]) => (x.won ? [{ squad: name(id), points: x.won.points }] : [])), contested: ev.contested ?? false,
+    holding: Object.entries(ev.entries).flatMap(([id, x]) => (x.held ? [{ squad: name(id), heldMs: Math.floor(x.held / 1000) * 1000 }] : [])),
+    photos: ev.photos.map((x) => ({ id: x.id, kind: x.kind, text: x.text, squadId: x.squadId, squad: name(x.squadId), by: x.by, seq: x.seq, at: x.at, status: x.status, reason: x.reason, won: ev.award?.photoId === x.id })),
+  };
+}
+
+const EXTRA_TITLES: Record<string, string> = { [CATCH_UP]: 'Catch-up challenges', [SIDE]: 'Side missions', event: 'Coded transmissions' };
+const tallyViews = (e: Engine): TallyView[] => Object.entries(e.state.tally ?? {}).map(([id, t]) => ({
+  id, title: EXTRA_TITLES[id] ?? e.mission(id)?.title ?? id, started: t.started, solved: t.solved, timeout: t.timeout, jammed: t.jammed, cancelled: t.cancelled, wrong: t.wrong, hints: t.hints, averageMs: t.solved ? Math.round(t.solveMs / t.solved) : null,
+}));
 
 function progressView(e: Engine, squad: Squad): PlayerView['progress'] {
   const count = (status: string) => Object.values(squad.missions).filter((m) => m.status === status).length;
@@ -192,6 +262,7 @@ function coreView(e: Engine, p: Player, squad: Squad): PlayerView['core'] {
 export function hostView(e: Engine): HostView {
   const s = e.state;
   const players = Object.values(s.players);
+  const crowd: Occupancy = occupancy(e);
   return {
     match: matchView(e),
     clock: clockView(e),
@@ -201,6 +272,11 @@ export function hostView(e: Engine): HostView {
       spawn: q.spawnId ? (e.findStation(q.spawnId)?.label ?? null) : null,
       missionsDone: Object.values(q.missions).filter((m) => m.status === 'done').length, coreStage: q.core?.stage ?? '', photo: q.photo?.id ?? null,
       solved: solvedQrs(e, q), pass: q.pass ? (q.pass.scanned ? 'scanned' : 'earned') : 'none',
+      passSource: q.pass?.source ?? null, passReason: q.pass?.reason ?? '', outlook: outlook(e, q), wave: (q.wave ?? 0) + 1, corePoint: q.coreId ? (e.findStation(q.coreId)?.label ?? null) : null,
+      active: Object.entries(q.missions).flatMap(([id, m]) => {
+        const def = m.status === 'active' ? defOf(e, q, id) : undefined;
+        return def ? [{ title: def.title, station: e.findStation(def.checkpointId)?.label ?? 'Anywhere', startedAt: m.startedAt, deadline: m.deadline, attempts: m.attempts }] : [];
+      }), coreSynced: q.core?.stage === 'sync' ? Object.keys(q.core.synced).length : 0,
     })),
     players: players.map((p) => {
       const at = e.presence(p);
@@ -209,12 +285,16 @@ export function hostView(e: Engine): HostView {
         station: at?.station.label ?? null, stationId: at?.station.id ?? null, presenceUntil: at?.until ?? null, recoverAt: p.recoverAt,
         badgeNumber: p.badgeTag ? (e.content.badgeTags[p.badgeTag] ?? null) : null, stats: p.stats,
         sharing: p.sharing ?? false, excused: p.excused ?? false, outside: s.config.hunt && s.status === 'live' && isOutside(e, p), place: exactPlace(p),
+        issues: s.status === 'lobby' ? issuesOf(e, p) : [], camera: p.check?.camera ?? null, typed: p.typed ?? false, noTarget: p.noTarget ?? false,
+        seenAt: p.seenAt ?? null, scannedAt: p.scannedAt ?? null, acked: s.pausedWall !== null && p.ackAt === s.pausedWall,
       };
     }),
     stations: e.content.campus.checkpoints.map((c) => ({
-      id: c.id, label: c.label, zoneId: c.zoneId, enabled: c.enabled && !s.shutStations.includes(c.id), open: e.stationOpen(c),
-      players: players.filter((p) => e.presence(p)?.station.id === c.id).length,
+      id: c.id, number: e.qrNumber(c), label: c.label, zoneId: c.zoneId, enabled: c.enabled && !s.shutStations.includes(c.id), open: e.stationOpen(c),
+      players: crowd.stations.get(c.id) ?? 0, capacity: capacityOf(e, c), full: isFull(e, c, crowd), closesAt: s.timeline ? endsAt(e, c) : null,
+      running: Object.values(s.squads).filter((q) => Object.entries(q.missions).some(([id, m]) => m.status === 'active' && (defOf(e, q, id)?.checkpointId === c.id || defOf(e, q, id)?.route.slice(m.progress).includes(c.id)))).map((q) => q.name),
     })),
+    crowds: e.zones().filter((z) => z.capacity && z.kind === 'play').map((z) => ({ id: z.id, name: z.name, players: crowd.zones.get(z.id) ?? 0, capacity: z.capacity! })),
     zones: zoneStates(e),
     circle: circleView(e),
     hazards: s.hazards.map((h) => ({ id: h.id, at: h.at, player: h.player, station: h.station, message: h.message, cleared: h.cleared })),
@@ -222,5 +302,10 @@ export function hostView(e: Engine): HostView {
     drops: s.drops.map((d) => ({ id: d.id, label: e.findStation(d.stationId)?.label ?? '?', until: d.until, left: d.left })),
     centred: e.content.campus.checkpoints.some((c) => c.enabled && c.geo && e.zoneOf(c).core) || radarCircle(e) !== null,
     problems: s.status === 'lobby' ? e.startProblems() : [],
+    unready: s.status === 'lobby' ? notReady(e).length : 0,
+    plan: e.passPlan(), capacity: capacityPlan(e),
+    specials: specials(e).map((ev) => hostSpecial(e, ev)),
+    quiet: (s.quiet ?? []).filter((q) => q.until > e.clock).map((q) => ({ id: q.id, zone: q.zoneId && (e.findZone(q.zoneId)?.name ?? '?'), from: q.from, until: q.until })),
+    tally: tallyViews(e), wall: Date.now(),
   };
 }

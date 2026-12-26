@@ -29,10 +29,25 @@ play a 90-minute match in milliseconds and the rules can be read in one place.
 state, check-in, cooldown, ammunition and target, then decides. Each phone receives a view built for that player. Puzzle answers and other roles'
 clues are not in it.
 
+**Updates carry only what changed.** A view is split into sections, and only changed ones are sent. The list of people goes out in full once, and then
+only the changed fields of each person, every three seconds or as slowly as the rules say. A phone that reconnects always gets everything again.
+Every command has an id, so a repeated one is answered from memory and never counts twice. Phones redial after half a second to five seconds, with
+some chance in it so that they do not all come at once, and give up a try that hangs after seven seconds.
+
+**One order for things that happen at once.** An answer that arrives on its deadline counts. A station closes exactly on time. When a closure and a
+deadline meet, the closure wins, because it costs the squad nothing. Closures that a slow server notices late are still applied at their own time.
+
+**Every random choice can be repeated.** Puzzles, spawns and events come from one secret seed per match, plus the squad, the station and the attempt. The
+seed never leaves the server.
+
+**The campus has drafts and versions.** Players only ever get the current campus. Making a draft current, restoring a version and saving all keep the one
+before, with its station codes. A match keeps the campus it started with.
+
 **One match clock.** Every deadline is stored in match time, which stops while paused. Pausing therefore needs no special handling anywhere else.
 
-**State is saved as a snapshot plus an event log.** Both are written in one transaction, at most two seconds after a change, and at once for host
-actions. If the server crashes, up to two seconds of play can be lost. On restart the match resumes from the snapshot, and the time spent down does
+**State is saved as a snapshot plus an event log.** Both are written in one transaction. Whatever a player would be angry to lose, such as a scan, a
+solved challenge, a pass or a reward, is on disk before the phone hears that it counted. Host actions too. The rest, such as positions and healing,
+follows within two seconds, and that is all a crash can lose. On restart the match resumes from the snapshot, and the time spent down does
 not count against players. After more than five minutes down it stays paused until the host resumes.
 
 **PostgreSQL either way.** `DATABASE_URL` selects a real server. Without it the same SQL runs in PGlite, inside the process, for a one-laptop event.

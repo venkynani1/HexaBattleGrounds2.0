@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { DIAL_MS } from '../src/web/lib/connection.ts';
 import { lowCostConfig, practiceConfig, siruseriConfig } from '../src/shared/config.ts';
 import { ROLES } from '../src/shared/constants.ts';
 import type { Role } from '../src/shared/constants.ts';
@@ -70,8 +71,8 @@ async function stopOwn(signal: NodeJS.Signals): Promise<void> {
 }
 
 let cookie = '';
-async function host<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(url + path, { method, headers: { cookie, 'x-office-shadows': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function host<T>(method: string, path: string, body?: unknown, at = url): Promise<T> {
+  const r = await fetch(at + path, { method, headers: { cookie, 'x-office-shadows': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const set = r.headers.get('set-cookie');
   if (set) cookie = set.split(';')[0]!;
   const data = await r.json();
@@ -102,7 +103,7 @@ class Bot {
   readonly squad: Bot[];
   constructor(role: Role, squad: Bot[]) { this.role = role; this.squad = squad; }
   connect(token: string): Promise<void> {
-    this.socket = io(urls[(servers += 1) % urls.length]!, { auth: { token }, transports: ['websocket'], forceNew: true, reconnectionDelay: 300, reconnectionDelayMax: 2_000 });
+    this.socket = io(urls[(servers += 1) % urls.length]!, { auth: { token }, transports: ['websocket'], forceNew: true, timeout: DIAL_MS, reconnectionDelay: 300, reconnectionDelayMax: 2_000 });
     this.socket.on('view', (v: Partial<PlayerView>) => { Object.assign(this.view, v); this.viewAt = performance.now(); });
     this.socket.on('people', (rows: { id: string; spot: unknown }[]) => { for (const row of rows) if (row.spot) this.people.set(row.id, row.spot); });
     this.socket.on('disconnect', (reason) => { if (running && reason !== 'io client disconnect') this.drops += 1; });
@@ -331,8 +332,10 @@ running = false;
 await Promise.all(games);
 const took = (performance.now() - began) / 1000;
 const after = await host<Record<string, number>>('GET', '/api/host/metrics');
+// Several servers share the sign-in, so each can be asked for its own numbers.
+const others = await Promise.all(urls.slice(1).map((u) => host<Record<string, number>>('GET', '/api/host/metrics', undefined, u)));
 cpuUsed += after.cpuSec! - cpuBefore;
-saveErrors += after.saveErrors!;
+for (const m of [after, ...others]) saveErrors += m.saveErrors!;
 for (const b of bots) if (!b.socket.connected) b.socket.connect();
 await recovered(performance.now() - 60_000);
 // The match ends by itself once every squad with a pass has captured the Core.
@@ -366,6 +369,7 @@ console.log({
   integrity: { confirmedSolvesLost: lost, solvesCountedTwice: twice, goldenRewards: goldenWins, saveErrors },
   dataPerPhonePerHour: { down: perHour(bytesIn), up: perHour(bytesOut) },
   server: { database: after.database, cpuPercent: Math.round((cpuUsed / took) * 100), memoryMb: after.memoryMb, eventLoopP99Ms: Number(after.eventLoopP99Ms!.toFixed(1)), pushMsMean: Number(after.pushMsMean!.toFixed(1)), pushMsMax: Number(after.pushMsMax!.toFixed(1)), saveMsMax: Number(after.saveMsMax!.toFixed(1)) },
+  ...(urls.length > 1 ? { sharedDatabase: [after, ...others].map((m) => ({ readMb: Math.round(m.readBytes! / 1e5) / 10, writtenMb: Math.round(m.writtenBytes! / 1e5) / 10, cpuSec: Math.round(m.cpuSec!), memoryMb: m.memoryMb })) } : {}),
 });
 const calm = !values.weak && !values.burst && !values.restart && !values.crash;
 if (lost || twice || (!real && goldenWins !== 1) || saveErrors || (calm && (timeouts || bots.some((b) => b.drops) || bots.some((b) => b.people.size < bots.length)))) process.exitCode = 1;

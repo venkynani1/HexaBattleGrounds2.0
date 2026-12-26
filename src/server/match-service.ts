@@ -85,7 +85,7 @@ export class MatchService {
   protected shown = new Set<string>();
   protected noticeId = 0;
   protected results: MatchResults | null = null;
-  readonly metrics = { commands: 0, rejected: 0, pushes: 0, pushMsMax: 0, pushMsTotal: 0, saves: 0, saveErrors: 0, saveMsMax: 0 };
+  readonly metrics = { commands: 0, rejected: 0, pushes: 0, pushMsMax: 0, pushMsTotal: 0, saves: 0, saveErrors: 0, saveMsMax: 0, /** Bytes of the match read from and written to a shared database. */ readBytes: 0, writtenBytes: 0 };
 
   constructor(repo: Repo, now: () => number = Date.now) {
     this.repo = repo;

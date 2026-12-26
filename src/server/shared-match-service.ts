@@ -143,6 +143,7 @@ export class SharedMatchService extends MatchService {
     const [saved] = await q.query<{ data: Uint8Array; content: MatchContent | null }>(
       'SELECT data, CASE WHEN content_version <> $1 THEN content END AS content FROM shadows.live', [this.contentVersion],
     );
+    this.metrics.readBytes += saved!.data.byteLength;
     const text = (await unpack(saved!.data)).toString();
     const snap = JSON.parse(text) as Snapshot;
     this.engine = new Engine(snap.state, saved!.content ?? this.engine.content);
@@ -223,7 +224,9 @@ export class SharedMatchService extends MatchService {
     if (text === this.json && !contentChanged) {
       await q.query('UPDATE shadows.live SET saved_ms = $1', [wall]);
     } else {
-      const params: unknown[] = [wall, state.id, await pack(text, { level: 1 })];
+      const packed = await pack(text, { level: 1 });
+      this.metrics.writtenBytes += packed.byteLength;
+      const params: unknown[] = [wall, state.id, packed];
       if (contentChanged) params.push(JSON.stringify(content));
       await q.query(`UPDATE shadows.live SET saved_ms = $1, match_id = $2, data = $3, version = version + 1${contentChanged ? ', content = $4, content_version = content_version + 1' : ''}`, params);
       this.version += 1n;

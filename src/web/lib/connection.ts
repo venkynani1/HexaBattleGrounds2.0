@@ -3,6 +3,8 @@ import type { Socket } from 'socket.io-client';
 /** Shorter gaps than this are routine, so the screen does not mention them. */
 const QUIET_MS = 1_500;
 const IDLE_MS = 30 * 60_000;
+/** A try that hangs, as in a lift or between two masts, is given up after this long so that the next one can begin. */
+export const DIAL_MS = 7_000;
 
 /**
  * Keeps a page connected through the short breaks that some hosts impose, and lets go when nobody is there: a

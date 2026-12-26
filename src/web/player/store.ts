@@ -5,7 +5,7 @@ import type { Ack, BoardRow, CampusView, Notice, PersonPatch, PersonRow, PlayerC
 import { mergePeople } from '../../shared/protocol.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
-import { stayConnected } from '../lib/connection.ts';
+import { DIAL_MS, stayConnected } from '../lib/connection.ts';
 
 const TOKEN_KEY = 'os.token';
 const GONE: Record<string, string> = {
@@ -88,7 +88,7 @@ const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'zone.out', 'pass
 
 function connect(token: string): void {
   hangUp?.();
-  const s = io({ auth: { token }, transports: ['websocket'], reconnectionDelay: 500, reconnectionDelayMax: 5_000, randomizationFactor: 0.5 });
+  const s = io({ auth: { token }, transports: ['websocket'], timeout: DIAL_MS, reconnectionDelay: 500, reconnectionDelayMax: 5_000, randomizationFactor: 0.5 });
   socket = s;
   const { setState: set, getState: get } = useStore;
   hangUp = stayConnected(s, (online) => set({ online }), () => !['deploy', 'live', 'finale'].includes(get().view?.match.status ?? ''));

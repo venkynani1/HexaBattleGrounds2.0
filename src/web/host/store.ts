@@ -5,7 +5,7 @@ import type { FeedEntry, HostCommand, HostView, Notice } from '../../shared/prot
 import { api, ApiError } from '../lib/api.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
-import { stayConnected } from '../lib/connection.ts';
+import { DIAL_MS, stayConnected } from '../lib/connection.ts';
 
 interface HostStore {
   session: 'checking' | 'out' | 'in';
@@ -55,7 +55,7 @@ export const useHost = create<HostStore>((set, get) => ({
 
 function connect(): void {
   hangUp?.();
-  const s = io('/host', { transports: ['websocket'], withCredentials: true });
+  const s = io('/host', { transports: ['websocket'], timeout: DIAL_MS, withCredentials: true });
   socket = s;
   const { setState: set } = useHost;
   hangUp = stayConnected(s, (online) => set({ online }), () => !['deploy', 'live', 'finale'].includes(useHost.getState().view?.match.status ?? ''));

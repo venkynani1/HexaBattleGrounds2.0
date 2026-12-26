@@ -56,9 +56,9 @@ export function Print({ view }: { view: HostView }) {
               <label className="check"><input type="checkbox" checked={places} onChange={(e) => setPlaces(e.target.checked)} />Print the place on each poster. This gives it away to players who see the pile</label>
             </div>
             {stations.length > 0 && (
-              <ConfirmButton kind="quiet" label="Change all station codes" title="Change every station code?" confirm="Change codes" onConfirm={async () => { if (await act(() => api('POST', '/api/host/campus/codes', { ids: campus.checkpoints.map((c) => c.id) }), 'New codes are ready to print')) await load(); }}>
+              <div className="row"><ConfirmButton kind="quiet" label="Change all station codes" title="Change every station code?" confirm="Change codes" onConfirm={async () => { if (await act(() => api('POST', '/api/host/campus/codes', { ids: campus.checkpoints.map((c) => c.id) }), 'New codes are ready to print')) await load(); }}>
                 <p>Do this if someone may have photographed the posters. Every poster already printed stops working.</p>
-              </ConfirmButton>
+              </ConfirmButton></div>
             )}
           </div>
         )}

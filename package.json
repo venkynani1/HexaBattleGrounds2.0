@@ -15,6 +15,7 @@
     "lint": "oxlint src tests scripts",
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
+    "rehearse": "tsx scripts/rehearse.ts",
     "simulate": "tsx scripts/simulate.ts",
     "zip": "node scripts/make-zip.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build"

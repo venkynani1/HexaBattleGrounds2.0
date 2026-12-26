@@ -212,7 +212,7 @@ export function credit(e: Engine, squad: Squad): string {
 
 export function grantPass(e: Engine, squad: Squad, source: 'earned' | 'catchup' | 'host', reason = ''): void {
   squad.pass = { code: readableCode(8), scanned: false, source, reason };
-  e.emit({ host: true }, 'pass.source', { earned: `${squad.name} earned the pass by solving ${e.state.config.passQrs} QR codes`, catchup: `${squad.name} earned the pass with ${squad.catchup?.credits} catch-up challenges`, host: `The Game Master gave ${squad.name} a pass: ${reason}` }[source], 'info', { squadId: squad.id, source, reason });
+  e.emit({ host: true }, 'pass.source', { earned: `${squad.name} earned the pass by solving ${e.state.config.passQrs} QR ${e.state.config.passQrs === 1 ? 'code' : 'codes'}`, catchup: `${squad.name} earned the pass with ${squad.catchup?.credits} catch-up challenges`, host: `The Game Master gave ${squad.name} a pass: ${reason}` }[source], 'info', { squadId: squad.id, source, reason });
   e.emit({ squadId: squad.id }, 'pass', `You ${source === 'host' ? 'have' : 'earned'} the pass! Show it to the Game Master at the Shadow Core before the final challenge`, 'good');
   e.emit({ all: true }, 'pass.news', `${squad.name} ${source === 'host' ? 'was given' : 'earned'} a pass to the final challenge`, 'warn');
 }

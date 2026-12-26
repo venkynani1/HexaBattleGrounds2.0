@@ -87,13 +87,37 @@ test('a host draws a campus from nothing and gets it ready to play', async ({ pa
   await expect(page.getByText('Draw your campus')).toBeVisible();
   await page.getByLabel('Campus file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await expect(page.getByText('That is not a campus file')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open a file' })).toBeEnabled();
   await page.getByLabel('Campus file').setInputFiles(copy);
-  await page.getByRole('button', { name: 'Save campus' }).click();
+
+  // A file opens as a draft. What players get changes only after a clear yes.
+  await expect(page.getByRole('heading', { name: 'Campus draft' })).toBeVisible();
   await expect(page.locator('.floor image')).toBeVisible();
-  expect(await page.evaluate(async () => (await (await fetch('/api/host/campus')).json()).campus)).toEqual(saved);
+  const current = async () => page.evaluate(async () => (await (await fetch('/api/host/campus')).json()).campus);
+  expect((await current()).buildings).toEqual([]);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/draft.png` });
+  await page.getByRole('button', { name: 'Make this the current campus' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Stations: 2, with 2 open for play');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/activate.png` });
+  await page.getByRole('button', { name: 'Make it current', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Campus', exact: true })).toBeVisible();
+  await expect(page.locator('.floor image')).toBeVisible();
+  expect(await current()).toEqual(saved);
+
+  // Going back restores the version before, and the draft is still there to use again.
+  await page.getByRole('button', { name: 'Drafts and versions' }).click();
+  await page.getByRole('button', { name: 'Compare and go back' }).first().click();
+  await page.getByRole('button', { name: 'Go back to this version' }).click();
+  await expect.poll(async () => (await current()).buildings.length).toBe(0);
+  await page.getByRole('button', { name: 'Open', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Campus draft' })).toBeVisible();
+  await page.getByRole('button', { name: 'Make this the current campus' }).click();
+  await page.getByRole('button', { name: 'Make it current', exact: true }).click();
+  await expect.poll(current).toEqual(saved);
 
   await page.getByRole('button', { name: 'Print' }).click();
   await expect(page.locator('.sheets article')).toHaveCount(2);
+  await expect(page.locator('.sheets')).not.toContainText('Front desk');
   if (process.env.E2E_SHOTS) await page.pdf({ path: `${process.env.E2E_SHOTS}/posters.pdf`, preferCSSPageSize: true });
   expect(errors).toEqual([]);
 });

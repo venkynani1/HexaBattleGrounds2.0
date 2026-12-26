@@ -149,9 +149,12 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
 
   app.get('/api/plans/:floorId', async (request, reply) => {
     const bearer = request.headers.authorization?.replace(/^Bearer /, '');
-    const allowed = (bearer && (await service.authenticate(bearer))) || (await isHost(request));
-    if (!allowed) return reply.status(401).send({ code: 'signed_out', message: 'Join the match to see the map' });
-    const plan = await repo.plan((request.params as { floorId: string }).floorId);
+    const { floorId } = request.params as { floorId: string };
+    const player = Boolean(bearer && (await service.authenticate(bearer)));
+    if (!player && !(await isHost(request))) return reply.status(401).send({ code: 'signed_out', message: 'Join the match to see the map' });
+    // Players get the map of the campus they play on. Drafts, old versions and the live hunt's plans are for the Game Master.
+    const shown = !player || (!service.engine.state.config.hunt && service.campus.buildings.some((b) => b.floors.some((f) => f.id === floorId)));
+    const plan = shown ? await repo.plan(floorId) : null;
     if (!plan) return reply.status(404).send({ code: 'no_plan', message: 'This floor has no plan' });
     return reply.header('Cache-Control', 'private, max-age=600').type(plan.mime).send(plan.bytes);
   });

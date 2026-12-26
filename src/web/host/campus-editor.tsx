@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { campusProblems, pointInPolygon, stationNumbers } from '../../shared/campus.ts';
+import { campusProblems, inPlay, pointInPolygon, RESTRICTIONS, stationNumbers } from '../../shared/campus.ts';
 import type { Campus, Floor, Point, Zone } from '../../shared/campus.ts';
 import { fitMap } from '../../shared/geo.ts';
-import { api } from '../lib/api.ts';
 import { Button } from '../ui/common.tsx';
-import { FloorMap, forgetPlan } from '../ui/map.tsx';
+import { FloorMap } from '../ui/map.tsx';
+import { CampusLibrary, DraftBar, Review } from './campus-library.tsx';
 import { makeId, useCampus } from './campus-store.ts';
 import { ConfirmButton } from './confirm.tsx';
-import { act, useHost } from './store.ts';
+import { useHost } from './store.ts';
 
 type Tool = 'select' | 'box' | 'outline' | 'station';
 type Picked = { kind: 'zone' | 'station'; id: string } | null;
@@ -18,6 +18,9 @@ const TOOLS: { id: Tool; name: string; help: string }[] = [
   { id: 'outline', name: 'Outline zone', help: 'Click each corner. Click the first corner again to finish.' },
   { id: 'station', name: 'Station', help: 'Click inside a zone to place a QR station.' },
 ];
+const RESTRICTION_NAMES: Record<(typeof RESTRICTIONS)[number], string> = { office: 'Work area', stairs: 'Stairs', lift: 'Lift', exit: 'Exit', parking: 'Parking', road: 'Road', construction: 'Construction', other: 'Out of play' };
+/** An empty field means that the rule of the match counts. */
+const people = (text: string): number | undefined => (text === '' ? undefined : Math.max(1, Math.min(2000, Math.round(Number(text)))));
 const clamp = (n: number) => Math.round(Math.max(0, Math.min(1000, n)));
 const newZone = (n: number, polygon: Point[]): Zone => ({ id: makeId('z'), name: `Zone ${n}`, kind: 'play', polygon, combat: true, spawn: false, core: false, closesAtRing: 0 });
 const eachZone = (c: Campus) => c.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones));
@@ -33,7 +36,8 @@ const tidy = (c: Campus) => {
 };
 
 export function CampusEditor() {
-  const { campus, dirty, edit, save, load, loadSample, openFile, saveFile } = useCampus();
+  const { campus, dirty, draftId, moved, edit, save, load, loadSample, openFile, saveFile } = useCampus();
+  const [library, setLibrary] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const rings = useHost((s) => s.view?.match.config.ringPercents.length ?? 2);
   const running = useHost((s) => s.view && s.view.match.status !== 'lobby' && s.view.match.status !== 'ended');
@@ -50,7 +54,9 @@ export function CampusEditor() {
 
   if (!campus) return <p>Loading the campus…</p>;
   const floors = campus.buildings.flatMap((b) => b.floors.map((f) => ({ building: b, floor: f })));
-  const current = floors.find((x) => x.floor.id === floorId) ?? floors[0];
+  // A floor gets another id when a draft gives it another picture. It is still the one that was open.
+  const openId = moved?.from === floorId ? moved.to : floorId;
+  const current = floors.find((x) => x.floor.id === openId) ?? floors[0];
   const problems = campusProblems(campus, rings);
 
   const addBuilding = () => {
@@ -64,17 +70,20 @@ export function CampusEditor() {
   return (
     <div className="editor">
       <header className="row wrap apart">
-        <div><h1>Campus</h1>{campus.sample && <p className="warn">This is the sample campus. Replace it before a real event.</p>}</div>
+        <div><h1>{draftId ? 'Campus draft' : 'Campus'}</h1>{campus.sample && <p className="warn">This is the sample campus. Replace it before a real event.</p>}</div>
         <div className="row wrap">
           {dirty && <span className="warn">Unsaved changes</span>}
           {dirty && <Button kind="quiet" onClick={load}>Discard</Button>}
           <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Campus file" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setPicked(null); void openFile(f); } e.target.value = ''; }} />
-          <Button kind="quiet" onClick={() => file.current?.click()}>Open a file</Button>
+          <Button kind="quiet" onClick={() => setLibrary(true)}>Drafts and versions</Button>
+          <Button kind="quiet" disabled={dirty} onClick={() => file.current?.click()}>Open a file</Button>
           {floors.length > 0 && <Button kind="quiet" onClick={saveFile}>Save to a file</Button>}
-          <Button kind="main" disabled={!dirty} onClick={save}>Save campus</Button>
+          <Button kind="main" disabled={!dirty} onClick={save}>{draftId ? 'Save draft' : 'Save campus'}</Button>
         </div>
       </header>
-      {running && <p className="small warn">A match is running. It keeps the campus it started with, so changes here apply to the next one.</p>}
+      {draftId && <DraftBar />}
+      {library && <CampusLibrary onClose={() => { setPicked(null); setLibrary(false); }} />}
+      {running && !draftId && <p className="small warn">A match is running. It keeps the campus it started with, so changes here apply to the next one.</p>}
 
       {floors.length === 0 ? (
         <section className="stack start-campus">
@@ -98,6 +107,7 @@ export function CampusEditor() {
             <div className="row wrap tools" role="group" aria-label="Tools">{TOOLS.map((t) => <button key={t.id} type="button" aria-pressed={tool === t.id} onClick={() => setTool(t.id)}>{t.name}</button>)}</div>
             <p className="small soft">{TOOLS.find((t) => t.id === tool)!.help}</p>
             <Canvas key={current.floor.id} campus={campus} floor={current.floor} tool={tool} picked={picked} onPick={setPicked} onDone={() => setTool('select')} />
+            <Review campus={campus} onChange={(review) => edit((d) => { d.review = review; })} />
             {problems.length > 0 && <div><h3>Before a match can start</h3><ul className="problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
           </div>
           <aside className="inspector">
@@ -184,8 +194,8 @@ function Canvas({ campus, floor, tool, picked, onPick, onDone }: { campus: Campu
   return (
     <FloorMap
       floor={shown} zoneClass={(z) => `${z.kind === 'restricted' ? 'restricted' : z.core ? 'core' : ''} ${picked?.id === z.id ? 'picked' : ''}`}
-      zoneNote={(z) => [z.kind === 'restricted' && 'No entry', z.spawn && 'Spawn', z.core && 'Core', z.closesAtRing > 0 && `Closes ${z.closesAtRing}`].filter(Boolean).join(' · ')}
-      stations={stations.map((s) => ({ id: s.id, label: `${numbers.get(s.id)} · ${s.label}`, short: String(numbers.get(s.id)), open: s.enabled, kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
+      zoneNote={(z) => [z.kind === 'restricted' && (z.restriction ? RESTRICTION_NAMES[z.restriction] : 'No entry'), z.kind === 'play' && z.approved === false && 'Not approved', z.spawn && 'Spawn', z.core && 'Core', z.closesAtRing > 0 && `Closes ${z.closesAtRing}`].filter(Boolean).join(' · ')}
+      stations={stations.map((s) => ({ id: s.id, label: `${numbers.get(s.id)} · ${s.label}`, short: String(numbers.get(s.id)), open: s.enabled && inPlay(s, floor.zones.find((z) => z.id === s.zoneId)), kind: picked?.id === s.id ? 'selected' : 'plain', position: drag?.kind === 'station' && drag.id === s.id ? drag.to : s.position }))}
       onZone={tool === 'select' ? (id) => onPick({ kind: 'zone', id }) : undefined}
       svgProps={{ ref: svg, onPointerDown: down, onPointerMove: move, onPointerUp: up, className: `editing ${tool}` }}
     >
@@ -201,7 +211,7 @@ function Canvas({ campus, floor, tool, picked, onPick, onDone }: { campus: Campu
 }
 
 function FloorPanel({ campus, floorId }: { campus: Campus; floorId: string }) {
-  const { edit, dirty, load, save } = useCampus();
+  const { edit, dirty, setPlan, removePlan } = useCampus();
   const say = useHost((s) => s.say);
   const building = campus.buildings.find((b) => b.floors.some((f) => f.id === floorId))!;
   const floor = building.floors.find((f) => f.id === floorId)!;
@@ -215,10 +225,7 @@ function FloorPanel({ campus, floorId }: { campus: Campus; floorId: string }) {
     try { size = await createImageBitmap(image); } catch { say('That file is not an image this browser can read', true); return; }
     const aspect = Math.max(0.2, Math.min(5, size.width / size.height));
     size.close();
-    // The floor has to exist on the server before it can own a plan, so save the proportions first.
-    onFloor((f) => { f.aspect = Number(aspect.toFixed(3)); });
-    if (!(await save())) return;
-    if (await act(() => api('PUT', `/api/host/plans/${floorId}`, image), 'Floor plan added')) { forgetPlan(floorId); await load(); }
+    await setPlan(floorId, image, Number(aspect.toFixed(3)));
   };
 
   return (
@@ -234,8 +241,8 @@ function FloorPanel({ campus, floorId }: { campus: Campus; floorId: string }) {
         <strong>Floor plan</strong>
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} aria-label="Floor plan image" />
         <Button onClick={() => file.current?.click()}>{floor.hasPlan ? 'Replace the image' : 'Upload an image'}</Button>
-        {floor.hasPlan && <Button kind="quiet" disabled={dirty} onClick={async () => { if (await act(() => api('DELETE', `/api/host/plans/${floorId}`), 'Floor plan removed')) { forgetPlan(floorId); await load(); } }}>Remove the image</Button>}
-        <p className="small soft">PNG, JPEG or WebP, up to 4 MB. Uploading also saves the campus.</p>
+        {floor.hasPlan && <Button kind="quiet" disabled={dirty} onClick={() => removePlan(floorId)}>Remove the image</Button>}
+        <p className="small soft">PNG, JPEG or WebP, up to 4 MB. Uploading also saves the campus. Plans stay on your server and are not part of the program’s source.</p>
       </div>
       {!floor.hasPlan && <div className="field"><label htmlFor="aspect">Width to height: {floor.aspect.toFixed(1)}</label><input id="aspect" type="range" min="0.5" max="3" step="0.1" value={floor.aspect} onChange={(e) => { const v = Number(e.target.value); onFloor((f) => { f.aspect = v; }); }} /></div>}
       <ConfirmButton kind="danger" label={building.floors.length > 1 ? 'Delete floor' : 'Delete building'} title={`Delete ${building.floors.length > 1 ? floor.name : building.name}?`} confirm="Delete"
@@ -270,13 +277,16 @@ function ZonePanel({ campus, id, rings, onGone }: { campus: Campus; id: string; 
     <div className="stack">
       <h3>Zone</h3>
       <div className="field"><label htmlFor="z-name">Name</label><input id="z-name" value={zone.name} maxLength={40} onChange={(e) => { const v = e.target.value; change((z) => { z.name = v; }); }} /></div>
-      <label className="check"><input type="checkbox" checked={restricted} disabled={stations > 0} onChange={(e) => { const v = e.target.checked; change((z) => { z.kind = v ? 'restricted' : 'play'; z.combat = !v; z.spawn = false; z.core = false; z.closesAtRing = 0; }); }} />Restricted: nobody may enter</label>
+      <label className="check"><input type="checkbox" checked={restricted} disabled={stations > 0} onChange={(e) => { const v = e.target.checked; change((z) => { z.kind = v ? 'restricted' : 'play'; z.combat = !v; z.spawn = false; z.core = false; z.closesAtRing = 0; if (!v) delete z.restriction; }); }} />Restricted: nobody may enter</label>
+      {restricted && <div className="field"><label htmlFor="z-why">What it is</label><select id="z-why" value={zone.restriction ?? ''} onChange={(e) => { const v = e.target.value; change((z) => { if (v) z.restriction = v as Zone['restriction']; else delete z.restriction; }); }}><option value="">Not said</option>{RESTRICTIONS.map((r) => <option key={r} value={r}>{RESTRICTION_NAMES[r]}</option>)}</select><span className="small soft">No station, spawn, clue, event or route can be here.</span></div>}
       {stations > 0 && <p className="small soft">Has {stations} {stations === 1 ? 'station' : 'stations'}, so it cannot be restricted.</p>}
       {!restricted && (
         <>
           <label className="check"><input type="checkbox" checked={zone.combat} onChange={(e) => { const v = e.target.checked; change((z) => { z.combat = v; }); }} />Combat allowed</label>
           <label className="check"><input type="checkbox" checked={zone.spawn} onChange={(e) => { const v = e.target.checked; change((z) => { z.spawn = v; }); }} />Squads can spawn here</label>
           <label className="check"><input type="checkbox" checked={zone.core} onChange={(e) => { const v = e.target.checked; change((z) => { z.core = v; if (v) z.closesAtRing = 0; }); }} />Shadow Core: hosts the finale</label>
+          <label className="check"><input type="checkbox" checked={zone.approved !== false} onChange={(e) => { const v = e.target.checked; change((z) => { z.approved = v; }); }} />Approved for play. A place that is only known stays out of the match</label>
+          <div className="field"><label htmlFor="z-people">People who fit in the whole zone</label><input id="z-people" type="number" min="1" max="2000" value={zone.capacity ?? ''} placeholder="Not measured" onChange={(e) => { const v = people(e.target.value); change((z) => { if (v) z.capacity = v; else delete z.capacity; }); }} /></div>
           {zone.core && <p className="small soft">Everyone gathers here at the end. Choose a large open space. You can mark more than one to spread people out.</p>}
           <div className="field"><label htmlFor="ring">Closes</label>
             <select id="ring" value={zone.closesAtRing} disabled={zone.core} onChange={(e) => { const v = Number(e.target.value); change((z) => { z.closesAtRing = v; }); }}>
@@ -310,6 +320,11 @@ function StationPanel({ campus, id, outdoor, onGone }: { campus: Campus; id: str
         <span className="small soft">Printed on the poster. Until a squad finds it, this number is all they see.</span></div>
       <div className="field"><label htmlFor="s-clue">Clue for The Stalker</label><input id="s-clue" value={station.clue ?? ''} maxLength={120} placeholder="Where people wait for their coffee" onChange={(e) => { const v = e.target.value; change((s) => { s.clue = v; }); }} />
         <span className="small soft">The game adds the building, floor and zone by itself.</span></div>
+      <div className="field"><label htmlFor="s-landmark">Landmark beside it</label><input id="s-landmark" value={station.landmark ?? ''} maxLength={80} placeholder="Next to the pantry" onChange={(e) => { const v = e.target.value; change((s) => { s.landmark = v; }); }} /></div>
+      <div className="field"><label htmlFor="s-approach">Step-free way there</label><input id="s-approach" value={station.approach ?? ''} maxLength={200} placeholder="Lift beside reception, then left" onChange={(e) => { const v = e.target.value; change((s) => { s.approach = v; }); }} />
+        <span className="small soft">Players see these two only once their squad has found the station.</span></div>
+      <div className="field"><label htmlFor="s-people">People who fit here</label><input id="s-people" type="number" min="1" max="2000" value={station.capacity ?? ''} placeholder="As in the rules" onChange={(e) => { const v = people(e.target.value); change((s) => { if (v) s.capacity = v; else delete s.capacity; }); }} /></div>
+      <label className="check"><input type="checkbox" checked={station.approved !== false} onChange={(e) => { const v = e.target.checked; change((s) => { s.approved = v; }); }} />Approved for play</label>
       <label className="check"><input type="checkbox" checked={station.enabled} onChange={(e) => { const v = e.target.checked; change((s) => { s.enabled = v; }); }} />In use</label>
       <label className="check"><input type="checkbox" checked={station.loot} onChange={(e) => { const v = e.target.checked; change((s) => { s.loot = v; }); }} />Gives each squad an item on its first visit</label>
       {codes?.[id] ? <p>Code: <strong className="tabular">{codes[id]}</strong></p> : <p className="small soft">Gets its code when you save.</p>}

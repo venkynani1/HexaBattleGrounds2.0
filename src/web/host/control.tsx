@@ -1,6 +1,4 @@
 import { useState } from 'react';
-import { WORLD_EVENT_INFO, WORLD_EVENTS } from '../../shared/constants.ts';
-import type { WorldEventKind } from '../../shared/constants.ts';
 import type { HostView } from '../../shared/protocol.ts';
 import { api } from '../lib/api.ts';
 import { formatTime, useMatchNow } from '../lib/clock.ts';
@@ -11,14 +9,17 @@ import { People, ZoneCircle } from '../ui/people.tsx';
 import type { MapPerson } from '../ui/people.tsx';
 import { stationNumbers } from '../../shared/campus.ts';
 import { Passes } from './passes.tsx';
-import { useCampus } from './campus-store.ts';
+import { useLiveCampus } from './campus-store.ts';
+import { Acknowledged, Attention, Capacity, OverrideStart, PassForecast, Pulse, Readiness, Stations } from './dashboard.tsx';
+import { Classic } from './events.tsx';
 import { act, command, useHost } from './store.ts';
 
-export function Control({ view }: { view: HostView }) {
+export function Control({ view, onSquad, onEvents }: { view: HostView; onSquad: (id: string) => void; onEvents: () => void }) {
   const { match, clock } = view;
   return (
     <div className="control">
       <div className="stack loose">
+        <Acknowledged view={view} />
         {view.hazards.filter((h) => !h.cleared).map((h) => (
           <section key={h.id} className="hazard" role="alert">
             <div className="grow"><h3>Safety report from {h.player}</h3><p>{h.message}</p><p className="small">{h.station ? `Last check-in: ${h.station}. ` : ''}At {formatTime(h.at)}</p></div>
@@ -26,11 +27,13 @@ export function Control({ view }: { view: HostView }) {
           </section>
         ))}
         {match.status === 'lobby' ? <Lobby view={view} /> : match.status === 'ended' ? <Ended view={view} /> : <Running view={view} />}
+        <Attention view={view} onSquad={onSquad} onEvents={onEvents} />
         <Passes view={view} />
+        <Stations view={view} />
         <LiveMap view={view} />
       </div>
       <aside className="stack loose">
-        <section><h3>Standings</h3><Standings view={view} /></section>
+        <section><h3>Standings</h3><Standings view={view} onSquad={onSquad} /></section>
         {match.status !== 'lobby' && match.status !== 'ended' && !clock.paused && <Announce />}
         <Feed />
       </aside>
@@ -42,9 +45,10 @@ function Lobby({ view }: { view: HostView }) {
   const { match, players, squads, problems } = view;
   const { publicUrl } = useHost();
   const { config } = match;
+  const blocked = view.unready > 0;
   const joinUrl = `${publicUrl}/join/${match.code}`;
   return (
-    <section className="lobby-panel">
+    <><section className="lobby-panel">
       <div className="lobby-qr"><Qr text={joinUrl} label="Join this match" /></div>
       <div className="stack grow">
         <p className="soft">Match code</p>
@@ -54,10 +58,11 @@ function Lobby({ view }: { view: HostView }) {
         {match.config.hunt && !view.centred && <p className="small warn">The players’ map has no safe circle yet. Stand at the Shadow Core with your phone, open its station under Campus, and press “Use where I am standing”.</p>}
         {problems.length > 0 && <ul className="problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="row wrap">
-          <ConfirmButton kind="main" label="Start deployment" title="Start the match?" confirm="Start" disabled={problems.length > 0} onConfirm={() => command({ type: 'start' })}>
+          <ConfirmButton kind="main" label="Start deployment" title="Start the match?" confirm="Start" disabled={problems.length > 0 || blocked} onConfirm={() => command({ type: 'start' })}>
             <p>{squads.length} squads get {Math.round(config.deploymentSec / 60 * 10) / 10} minutes to walk to their spawn stations. Then {config.durationMin} minutes of play begin.</p>
-            <p>Before you start: everyone has heard the ground rules, stations are up, and routes are clear.</p>
+            <ul className="before"><li>Everyone has heard the ground rules and knows how to stop.</li><li>Every poster is up, at the right number, and scans.</li><li>Routes are clear, and marshals are in place.</li><li>Somebody has a way to reach people without a phone.</li></ul>
           </ConfirmButton>
+          {blocked && <OverrideStart view={view} disabled={problems.length > 0} />}
           {(squads.length > 0) && (
             <ConfirmButton kind="quiet" label="Clear the lobby" title="Remove everyone?" confirm="Clear lobby" onConfirm={() => act(() => api('POST', '/api/host/match', { keepSquads: false }), 'A new lobby is open')}>
               <p>All {players.length} players are signed out, and the match gets a new code.</p>
@@ -67,18 +72,19 @@ function Lobby({ view }: { view: HostView }) {
         {config.practice && <p className="small warn">Practice rules are on. Change that under Rules.</p>}
       </div>
     </section>
+    <Readiness view={view} />
+    <Capacity view={view} />
+    <PassForecast view={view} /></>
   );
 }
 
 function Running({ view }: { view: HostView }) {
-  const { match, clock, stations, drops, events } = view;
+  const { match, clock } = view;
   const now = useMatchNow();
-  const [kind, setKind] = useState<WorldEventKind>('supply_drop');
-  const [where, setWhere] = useState('');
   const percent = (t: number) => `${Math.min(100, (t / match.endAt) * 100)}%`;
   return (
     <section className="stack loose">
-      {clock.emergency && <p className="hazard"><strong>Every phone shows: {clock.pauseMessage}</strong></p>}
+      <Pulse view={view} />
       <div className="timeline" role="img" aria-label={`Match progress, ${formatTime(now)} of ${formatTime(match.endAt)}`}>
         <span style={{ width: percent(match.liveAt) }} className="t-deploy">Deploy</span>
         <span style={{ width: `calc(${percent(match.finaleAt)} - ${percent(match.liveAt)})` }} className="t-live">Live</span>
@@ -91,20 +97,7 @@ function Running({ view }: { view: HostView }) {
         {match.status === 'live' && <ConfirmButton label="Start finale now" title="Start the finale early?" confirm="Start finale" disabled={clock.paused} onConfirm={() => command({ type: 'startFinale' })}><p>Every zone except the Shadow Core closes at once.{match.config.hunt && ' Squads with a pass gather there, and you scan them in before the final challenge starts.'}</p></ConfirmButton>}
         <ConfirmButton kind="danger" label="End match" title="End the match for everyone?" confirm="End match" onConfirm={() => command({ type: 'end' })}><p>Scores are final as they stand. This cannot be undone.</p></ConfirmButton>
       </div>
-      {match.status === 'live' && (
-        <div className="trigger-event">
-          <div className="field"><label htmlFor="kind">Trigger an event</label>
-            <select id="kind" value={kind} onChange={(e) => setKind(e.target.value as WorldEventKind)}>{WORLD_EVENTS.map((k) => <option key={k} value={k}>{WORLD_EVENT_INFO[k].name}</option>)}</select></div>
-          {kind === 'supply_drop' && (
-            <div className="field"><label htmlFor="where">Station</label>
-              <select id="where" value={where} onChange={(e) => setWhere(e.target.value)}><option value="">Any open station</option>{stations.filter((s) => s.open).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
-          )}
-          <Button disabled={clock.paused} onClick={() => command({ type: 'triggerEvent', kind, checkpointId: kind === 'supply_drop' && where ? where : undefined })}>Trigger</Button>
-        </div>
-      )}
-      {(drops.length > 0 || events.length > 0) && (
-        <p className="small">Running: {[...drops.map((d) => `Supply drop at ${d.label} (${d.left} left)`), ...events.map((e) => WORLD_EVENT_INFO[e.kind].name)].join(', ')}</p>
-      )}
+      {match.status === 'live' && <Classic view={view} />}
     </section>
   );
 }
@@ -124,12 +117,12 @@ function Ended({ view }: { view: HostView }) {
   );
 }
 
-export function Standings({ view }: { view: HostView }) {
+export function Standings({ view, onSquad }: { view: HostView; onSquad: (id: string) => void }) {
   if (view.board.length === 0) return <p className="soft">No squads yet.</p>;
   return (
     <table className="table">
       <thead><tr><th>#</th><th>Squad</th><th className="num">KOs</th><th className="num">Points</th></tr></thead>
-      <tbody>{view.board.map((r) => <tr key={r.squadId}><td>{r.rank}</td><td>{r.name}{r.core !== null && <span className="small warn"> Core {r.core}</span>}</td><td className="num">{r.knockouts}</td><td className="num"><strong>{r.score}</strong></td></tr>)}</tbody>
+      <tbody>{view.board.map((r) => <tr key={r.squadId}><td>{r.rank}</td><td><button type="button" className="link" onClick={() => onSquad(r.squadId)}>{r.name}</button>{r.core !== null && <span className="small warn"> Core {r.core}</span>}</td><td className="num">{r.knockouts}</td><td className="num"><strong>{r.score}</strong></td></tr>)}</tbody>
     </table>
   );
 }
@@ -155,7 +148,7 @@ function Feed() {
 }
 
 function LiveMap({ view }: { view: HostView }) {
-  const { campus } = useCampus();
+  const campus = useLiveCampus()?.campus;
   const now = useMatchNow();
   const [floorId, setFloorId] = useState('');
   const [picked, setPicked] = useState<string | null>(null);

@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons.tsx';
 import { MissionArt } from '../ui/mission-art.tsx';
 import { ChallengeBoard } from './boards.tsx';
 import { PassCard } from './hunt.tsx';
+import { Specials } from './specials.tsx';
 import { send } from './store.ts';
 
 /** One answer box for every kind of puzzle. */
@@ -51,7 +52,7 @@ export function Clues({ parts, me }: { parts: PuzzleView['parts']; me: Role }) {
   );
 }
 
-export function Missions({ view, onScan }: { view: PlayerView; onScan: () => void }) {
+export function Missions({ view, onScan, onMap }: { view: PlayerView; onScan: () => void; onMap: () => void }) {
   const { missions, me, events, drops, core, match, series } = view;
   const broadcast = events.find((e) => e.broadcast);
   if (match.status === 'deploy') {
@@ -61,6 +62,7 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
     <div className="stack loose">
       <PassCard view={view} />
       {core && <Core core={core} view={view} onScan={onScan} />}
+      <Specials view={view} onScan={onScan} />
       {broadcast?.broadcast && !broadcast.broadcast.solved && (
         <section className="mission event">
           <header><h3>{WORLD_EVENT_INFO.broadcast.name}</h3><strong className="reward">+{match.config.points.broadcast}</strong></header>
@@ -77,7 +79,7 @@ export function Missions({ view, onScan }: { view: PlayerView; onScan: () => voi
         </section>
       ))}
       {/* A running challenge fills the screen, so it goes first. */}
-      {missions.toSorted((a, b) => Number(b.status === 'active') - Number(a.status === 'active')).map((m) => <Mission key={m.id} m={m} view={view} />)}
+      {missions.toSorted((a, b) => Number(b.status === 'active') - Number(a.status === 'active')).map((m) => <Mission key={m.id} m={m} view={view} onMap={onMap} />)}
       {series && <Series series={series} />}
       {!core && missions.length === 0 && !broadcast && match.status !== 'finale' && (
         me.presence ? <Empty title={series ? 'All solved here' : 'Nothing left here'} text={match.config.hunt ? 'This QR code has nothing more for your squad. Go and find another one.' : 'This station has no missions for your squad. Pick another one on the map.'} />
@@ -97,7 +99,7 @@ function Series({ series }: { series: NonNullable<PlayerView['series']> }) {
   return <p className="series" aria-label={`${series.done} of ${series.total} challenges solved here`}>{Array.from({ length: series.total }, (_, i) => <i key={i} className={i < series.done ? 'on' : i === series.done ? 'now' : ''} />)}<span>{series.done} of {series.total} solved here</span></p>;
 }
 
-function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
+function Mission({ m, view, onMap }: { m: MissionView; view: PlayerView; onMap: () => void }) {
   const { me, squad, match } = view;
   const now = useMatchNow();
   const here = squad.members.filter((x) => x.hp > 0 && me.presence && x.station === me.presence.label).length;
@@ -115,15 +117,18 @@ function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
       {(m.status === 'available' || m.status === 'failed') && (
         <>
           <p>{MISSION_INFO[m.type].blurb}</p>
-          {waiting && <p className="cooling">This QR code is cooling down for your squad. Wait here, or go and find another one meanwhile.</p>}
+          {waiting && <div className="cooling"><p>Only this QR code is cooling down, and only for your squad. Wait here, or solve another one meanwhile.</p><Button onClick={onMap}>Try another QR</Button></div>}
+          {!waiting && m.blocked && <p className="outlook risk">{m.blocked}</p>}
           <ul className="terms">
             {m.type !== 'relay' && m.type !== 'question' && <li><b>{LEVELS[m.difficulty - 1]}</b></li>}
             {m.minPresent > 1 && <li><Icon name="squad" />{here} here, {m.minPresent} needed</li>}
             {m.timeLimitSec > 0 && <li><Icon name="clock" />{formatTime(m.timeLimitSec * 1000)}</li>}
+            {m.closesAt !== null && m.closesAt - now < CLOSING_SOON_MS && <li className="risk">Station closes in <Countdown to={m.closesAt} /></li>}
             {m.type !== 'relay' && m.type !== 'question' && match.config.failDamage > 0 && <li className="risk"><Icon name="medic" />−{match.config.failDamage} HP if you fail</li>}
           </ul>
-          <Button kind="main" disabled={here < m.minPresent || waiting} onClick={() => send({ type: 'mission.start', missionId: m.id })}>
-            {waiting ? <>Cooldown <Countdown to={m.retryAt!} /></> : here < m.minPresent ? `Waiting for ${m.minPresent - here} more` : 'Start challenge'}
+          {m.timeLimitSec > 0 && !waiting && !m.blocked && <p className="small soft">Take your time to read this. The clock starts for the whole squad when one of you presses the button.{match.config.challengeCooldownSec > 0 && m.id !== 'side' && ` After it, solved or not, this QR code rests for ${formatTime(match.config.challengeCooldownSec * 1000)}.`}</p>}
+          <Button kind="main" disabled={here < m.minPresent || waiting || m.blocked !== null} onClick={() => send({ type: 'mission.start', missionId: m.id })}>
+            {waiting ? <>Cooldown <Countdown to={m.retryAt!} /></> : here < m.minPresent ? `Waiting for ${m.minPresent - here} more` : m.blocked ? 'Cannot start now' : 'Start challenge'}
           </Button>
         </>
       )}
@@ -132,12 +137,20 @@ function Mission({ m, view }: { m: MissionView; view: PlayerView }) {
         <ol className="route">{m.route.map((r, i) => <li key={r.label} className={r.done ? 'done' : m.route.findIndex((x) => !x.done) === i ? 'next' : ''}>{r.label}</li>)}</ol>
       ) : (
         <>
+          {match.config.watermark && <Watermark text={`${squad.name} · ${squad.number}`} />}
           {m.deadline !== null && <Fuse deadline={m.deadline} total={m.timeLimitSec * 1000} />}
           <Play puzzle={m} keep={`${m.id}.${m.deadline}`} view={view} missionId={m.id} onAnswer={(answer) => send({ type: 'mission.submit', missionId: m.id, answer })} />
         </>
       ))}
     </section>
   );
+}
+
+const CLOSING_SOON_MS = 10 * 60_000;
+
+/** The squad's name behind the puzzle. It cannot be read aloud or tapped, and it never covers what has to be read. */
+function Watermark({ text }: { text: string }) {
+  return <div className="watermark" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <span key={i}>{text}</span>)}</div>;
 }
 
 /** The time left, as a fuse that burns down. */
@@ -200,7 +213,7 @@ function Core({ core, view, onScan }: { core: NonNullable<PlayerView['core']>; v
       <header><h2>Shadow Core</h2></header>
       <ol className="steps">{steps.map((s, i) => <li key={s} className={i < at ? 'done' : i === at ? 'now' : ''}>{names[s]}</li>)}</ol>
       {!core.here ? (
-        <><p>Check in at {core.stationLabels.join(' or ')}. {core.needed > 1 && `${core.needed} of you must be there.`} Walk. Every squad has the same time.</p><Button kind="main" onClick={onScan}><Icon name="scan" />Scan the Core</Button></>
+        <><p>Check in at {squad.corePoint ?? core.stationLabels.join(' or ')}{squad.corePoint && ', your squad’s own point'}. {core.needed > 1 && `${core.needed} of you must be there.`} Walk. Every squad has the same time.</p><Button kind="main" onClick={onScan}><Icon name="scan" />Scan the Core</Button></>
       ) : core.stage === 'sync' ? (
         <>
           <p>{core.needed === 1 ? 'Press to synchronise.' : `${core.needed} of you must press this within ${view.match.config.syncWindowSec} seconds of each other.`}</p>

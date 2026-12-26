@@ -3,7 +3,21 @@
 let context: AudioContext | undefined;
 let muted = localStorage.getItem('os.muted') === '1';
 
+let still = localStorage.getItem('os.still') === '1';
+let calm = localStorage.getItem('os.calm') === '1';
+
 export const isMuted = (): boolean => muted;
+export const isStill = (): boolean => still;
+export function setStill(value: boolean): void { still = value; localStorage.setItem('os.still', value ? '1' : '0'); }
+/** Fewer flashes and no shaking, on top of what the phone's own setting for reduced motion does. */
+export const isCalm = (): boolean => calm;
+export function setCalm(value: boolean): void {
+  calm = value;
+  localStorage.setItem('os.calm', value ? '1' : '0');
+  document.documentElement.toggleAttribute('data-calm', value);
+}
+document.documentElement.toggleAttribute('data-calm', calm);
+
 export function setMuted(value: boolean): void {
   muted = value;
   localStorage.setItem('os.muted', value ? '1' : '0');
@@ -47,6 +61,6 @@ const BUZZ: Partial<Record<keyof typeof SOUNDS, number | number[]>> = { fire: 25
 
 export function feedback(kind: keyof typeof SOUNDS): void {
   // iPhones have no web vibration, so the sound and the screen always carry the message too.
-  navigator.vibrate?.(BUZZ[kind] ?? 0);
+  if (!still) navigator.vibrate?.(BUZZ[kind] ?? 0);
   if (!muted) SOUNDS[kind]();
 }

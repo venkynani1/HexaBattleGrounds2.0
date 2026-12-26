@@ -39,6 +39,9 @@ interface Store {
 let socket: Socket | undefined;
 let hangUp: (() => void) | undefined;
 let toastId = 0;
+/** When this phone last heard from the server, by its own clock. */
+let heardAt = 0;
+export const lastHeard = (): number => heardAt;
 
 /** A link from the Game Master can carry a session to a new phone. It sits after the #, which browsers never send. */
 function initialToken(): string | null {
@@ -75,23 +78,28 @@ const SPLASH: Partial<Record<string, { title: string; tone: Splash['tone'] }>> =
   live: { title: 'Go!', tone: 'info' }, 'mission.done': { title: 'Cracked!', tone: 'good' }, 'mission.failed': { title: 'Failed', tone: 'bad' },
   pass: { title: 'Pass earned', tone: 'good' }, 'pass.scanned': { title: 'You’re in', tone: 'good' }, ring: { title: 'Zone closed', tone: 'zone' },
   finale: { title: 'Final zone', tone: 'zone' }, challenge: { title: 'Final challenge', tone: 'bad' }, 'core.captured': { title: 'Core captured', tone: 'good' },
+  'mission.cancelled': { title: 'Called off', tone: 'info' }, 'event.start': { title: 'Surprise!', tone: 'info' }, 'catchup.done': { title: 'Made up', tone: 'good' },
 };
 
 /** Routine news goes to the log only. */
 const QUIET = new Set(['join', 'scan', 'order', 'mission.start', 'knockout', 'pause', 'emergency', 'down', 'ended']);
-const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'zone.out', 'pass', 'pass.scanned', 'challenge', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended']);
+const LOUD = new Set(['live', 'order', 'ring', 'ring.warning', 'zone.out', 'pass', 'pass.scanned', 'challenge', 'finale', 'supply_drop', 'announce', 'emergency', 'pause', 'broadcast', 'ended', 'outlook', 'quiet', 'event.start', 'event.won', 'spawn', 'mission.cancelled', 'help']);
 
 function connect(token: string): void {
   hangUp?.();
-  const s = io({ auth: { token }, transports: ['websocket'], reconnectionDelay: 500, reconnectionDelayMax: 4_000 });
+  const s = io({ auth: { token }, transports: ['websocket'], reconnectionDelay: 500, reconnectionDelayMax: 5_000, randomizationFactor: 0.5 });
   socket = s;
   const { setState: set, getState: get } = useStore;
   hangUp = stayConnected(s, (online) => set({ online }), () => !['deploy', 'live', 'finale'].includes(get().view?.match.status ?? ''));
   s.on('connect_error', (error) => {
     if (error.message === 'signed_out') get().signOut('signed_out');
     // A refusal from the server is not retried automatically, unlike a lost connection.
-    else if (!s.active) setTimeout(() => { if (socket === s) s.connect(); }, 2_000);
+    else if (!s.active) setTimeout(() => { if (socket === s) s.connect(); }, 1_500 + Math.random() * 2_000);
   });
+  const hear = () => { heardAt = performance.now(); };
+  s.onAny(hear);
+  s.io.on('ping', hear);
+  s.on('connect', hear);
   s.on('view', (patch: Partial<PlayerView>) => {
     if (patch.clock) setClock(patch.clock.now, patch.clock.paused);
     set((old) => ({ view: { ...old.view, ...patch } as PlayerView }));
@@ -134,9 +142,12 @@ export async function send<T = { note: string; correct?: boolean }>(command: Pla
       if (ack.ok) return ack.data;
       if (!quiet) toast(ack.message, 'warn');
       return null;
-    } catch { /* No answer in time. Try again. */ }
+    } catch {
+      // No answer in time. Try again, but not every phone in the building at the same moment.
+      await new Promise((r) => { setTimeout(r, Math.random() * 600); });
+    }
   }
-  if (!quiet) toast('No connection. Move somewhere with better signal and try again', 'bad');
+  if (!quiet) toast('No answer from the server, so nothing is confirmed yet. Find better signal and try again', 'bad');
   return null;
 }
 

@@ -60,7 +60,7 @@ a { color: var(--sign); }
 .history-item { border-bottom: 1px solid var(--line); padding-bottom: 1.1rem; } .podium { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; }
 
 .sheets { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); max-width: 62rem; }
-.sheets article { background: #fff; color: #000; padding: 1.1rem; border-radius: 4px; display: flex; flex-direction: column; gap: 0.6rem; } .sheets header { display: flex; gap: 0.8rem; align-items: center; } .sheets header b { print-color-adjust: exact; -webkit-print-color-adjust: exact; background: #000; color: #fff; font: 700 2.4rem/1 var(--display); padding: 0.4rem 0.7rem; } .sheets footer { text-align: center; } .sheets footer strong { font: 700 1.9rem/1 var(--display); letter-spacing: 0.12em; } .sheets footer p { font-size: 0.8rem; }
+.sheets article { background: #fff; color: #000; padding: 1.1rem; border-radius: 4px; display: flex; flex-direction: column; gap: 0.6rem; } .sheets header { display: flex; gap: 0.8rem; align-items: center; } .sheets header b { border: 3px solid #000; color: #000; font: 700 2.4rem/1 var(--display); padding: 0.3rem 0.6rem; } .sheets footer { text-align: center; } .sheets footer strong { font: 700 1.9rem/1 var(--display); letter-spacing: 0.12em; } .sheets footer p { font-size: 0.8rem; }
 @media (max-width: 68rem) { .editor-grid { grid-template-columns: 1fr; } .tree { flex-flow: row wrap; } .control, .mission-grid { grid-template-columns: 1fr; } .inspector { position: static; max-height: none; } }
 @media (max-width: 48rem) { .host { grid-template: auto auto 1fr / 1fr; } .host > nav { flex-direction: row; overflow-x: auto; position: static; height: auto; padding: 0.4rem; } .host > nav .logout { margin: 0; white-space: nowrap; } .host-page { padding: 1rem; } .brand { display: none; } }
 @page { size: A4; margin: 10mm; }
@@ -71,8 +71,8 @@ a { color: var(--sign); }
   .sheets { display: block; max-width: none; font-size: 0; }
   .sheets article { display: inline-flex; vertical-align: top; box-sizing: border-box; break-inside: avoid; border: 1px dashed #999; border-radius: 0; font-size: 12pt; justify-content: space-between; }
   .sheets .qr { flex: 1; min-height: 0; }
-  .per-1 article, .sheets.join article { width: 190mm; height: 275mm; } .per-2 article { width: 190mm; height: 137mm; } .per-4 article { width: 95mm; height: 137mm; }
-  .per-1 h2, .sheets.join h2 { font-size: 40pt; } .per-1 footer strong, .sheets.join footer strong { font-size: 40pt; }
+  .per-1 article, .sheets.join article { width: 190mm; height: 275mm; } .per-2 article { width: 190mm; height: 137mm; } .per-4 article { width: 95mm; height: 137mm; } .per-6 article { width: 95mm; height: 91mm; padding: 3mm; gap: 2mm; }
+  .sheets.join h2 { font-size: 40pt; } .per-1 header b { font-size: 60pt; } .per-6 header b { font-size: 20pt; } .per-6 footer p { font-size: 7pt; } .per-6 footer strong { font-size: 14pt; } .per-1 footer strong, .sheets.join footer strong { font-size: 40pt; }
   .badges article { width: 95mm; height: 68mm; padding: 4mm; }
 }
 .squad-number { font: 700 0.95rem/1 var(--display); color: var(--sign); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -80,3 +80,21 @@ a { color: var(--sign); }
 
 .pass-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.35rem 1rem; }
 .pass-list li { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; border-left: 4px solid var(--line); padding-left: 0.6rem; } .pass-list .earned { border-color: var(--sign); } .pass-list .scanned { border-color: var(--good); }
+
+/* ---------- 2.0 ---------- */
+.nav-count { margin-left: auto; font-style: normal; background: var(--bad); color: #1c0503; border-radius: 99px; padding: 0 0.5rem; font-weight: 700; }
+.panel { background: var(--panel); border-radius: 8px; padding: 1rem; } .scroll { overflow-x: auto; }
+.pulse { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; margin: 0; } .pulse div { display: flex; flex-direction: column-reverse; } .pulse dt { font-size: 0.875rem; color: var(--soft); } .pulse dd { margin: 0; font: 700 1.8rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.attention { display: flex; flex-direction: column; gap: 0.4rem; } .attention li { display: flex; gap: 1rem; align-items: center; background: var(--panel); border-left: 6px solid var(--info); border-radius: 6px; padding: 0.6rem 0.9rem; } .attention .warn { border-color: var(--sign); color: var(--ink); } .attention .bad { border-color: var(--bad); color: var(--ink); } .attention .small { color: var(--soft); }
+.emergency-panel { background: var(--bad-deep); border-radius: 8px; padding: 1.1rem 1.3rem; display: flex; flex-direction: column; gap: 0.6rem; } .ack-count { font-size: 1.2rem; } .ack-count strong { font: 700 2.2rem/1 var(--display); }
+.ready-list { display: flex; flex-direction: column; gap: 0.35rem; } .ready-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; background: var(--panel); border-radius: 6px; padding: 0.5rem 0.8rem; } .ready-list .grow { min-width: 15rem; } .issue { display: block; }
+.before { display: flex; flex-direction: column; gap: 0.3rem; } .before li { padding-left: 1.2rem; position: relative; } .before li::before { content: ''; position: absolute; left: 0; top: 0.55em; width: 0.5em; height: 0.5em; background: var(--sign); }
+.chips { flex-wrap: wrap; } .chips button { background: var(--panel); color: var(--ink); border: 0; border-radius: 99px; font: 600 0.95rem var(--text); padding: 0.35rem 0.95rem; min-height: 2.6rem; cursor: pointer; } .chips button[aria-pressed='true'] { background: var(--ink); color: var(--ground); } .search { max-width: 20rem; }
+.table .full td { color: var(--sign); } .table .over td { color: var(--bad); font-weight: 700; } .table td .link { padding: 0.1rem 0; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem; } .kinds button { background: var(--raised); color: var(--ink); border: 2px solid transparent; border-radius: 8px; padding: 0.6rem 0.8rem; text-align: left; cursor: pointer; font-family: var(--text); } .kinds strong { display: block; font: 700 1.2rem/1.2 var(--display); } .kinds button[aria-pressed='true'] { border-color: var(--sign); }
+.event-list, .library, .entries { display: flex; flex-direction: column; gap: 0.4rem; } .event-list li, .library li, .entries li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; background: var(--panel); border-radius: 6px; padding: 0.6rem 0.9rem; } .event-list .running { border-left: 6px solid var(--good); } .event-list .cancelled { opacity: 0.6; } .library .small, .sheet .library .grow > * { display: block; } .sheet .library li, .sheet .event-list li, .sheet .ready-list li { background: var(--raised); } .library .grow { min-width: 14rem; }
+.entries .seq { font: 700 1.8rem/1 var(--display); min-width: 2rem; } .entries .won { outline: 2px solid var(--good); } .entries .rejected { opacity: 0.65; } .thumb { width: 9rem; aspect-ratio: 4 / 3; border: 0; padding: 0; border-radius: 6px; overflow: hidden; background: var(--ground); display: grid; place-items: center; cursor: pointer; } .thumb img { width: 100%; height: 100%; object-fit: cover; } .thumb.typed { cursor: default; font-weight: 700; padding: 0.4rem; text-align: center; overflow-wrap: anywhere; } .big-entry { max-width: 100%; max-height: 74dvh; margin-inline: auto; }
+.feed.tall { max-height: 36rem; }
+.draft-bar { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; background: #14385c; border-radius: 8px; padding: 0.8rem 1rem; } .draft-bar .grow { min-width: 16rem; } .changes { list-style: disc; padding-left: 1.2rem; }
+.paper { grid-column: 1 / -1; background: #fff; color: #000; padding: 1.2rem; border-radius: 4px; overflow-x: auto; } .paper table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-block: 0.6rem; } .paper th, .paper td { border: 1px solid #999; padding: 0.3rem 0.4rem; text-align: left; vertical-align: top; } .paper .box { min-width: 2.2rem; }
+@media print { .paper { padding: 0; font-size: 10pt; } .paper table { font-size: 9pt; } .paper tr { break-inside: avoid; } .paper thead { display: table-header-group; } }

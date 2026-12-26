@@ -16,12 +16,15 @@ const sameSite = (origin: string | undefined, host: string | undefined): boolean
   try { return new URL(origin).host === host; } catch { return false; }
 };
 
+/** Lets a phone that has just woken up find out whether its connection still works. */
+const answer = (reply: unknown): void => { if (typeof reply === 'function') (reply as () => void)(); };
+
 export function attachSockets(app: FastifyInstance, service: MatchService, { trustProxy, rotateMs }: { trustProxy: boolean; rotateMs?: number }): Server {
   const io = new Server(app.server, {
     serveClient: false,
     maxHttpBufferSize: 16 * 1024,
-    pingInterval: 15_000,
-    pingTimeout: 20_000,
+    pingInterval: 10_000,
+    pingTimeout: 12_000,
     allowRequest: (request, done) => {
       const forwarded = trustProxy ? request.headers['x-forwarded-host'] : undefined;
       done(null, sameSite(request.headers.origin, typeof forwarded === 'string' ? forwarded : request.headers.host));
@@ -68,6 +71,7 @@ export function attachSockets(app: FastifyInstance, service: MatchService, { tru
     service.connect(playerId, link);
     rotate(socket);
     socket.on('disconnect', () => service.disconnect(playerId, link));
+    socket.on('hello', answer);
     socket.on('command', (message: unknown, reply: unknown) => {
       if (typeof reply !== 'function') return;
       const send = reply as (ack: Ack) => void;
@@ -95,6 +99,7 @@ export function attachSockets(app: FastifyInstance, service: MatchService, { tru
   host.on('connection', (socket) => {
     const leave = service.connectHost({ view: (view) => socket.emit('view', view), notice: (notice) => socket.emit('notice', notice) });
     socket.on('disconnect', leave);
+    socket.on('hello', answer);
     rotate(socket);
   });
   return io;

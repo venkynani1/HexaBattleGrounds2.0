@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 /** Each spec gets a server of its own, so they can run side by side. */
-const specs = { match: 3210, editor: 3211, hunt: 3212, challenges: 3213 };
+const specs = { match: 3210, editor: 3211, hunt: 3212, challenges: 3213, 'event-day': 3214 };
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 180_000,
@@ -12,7 +12,7 @@ export default defineConfig({
   workers: 2,
   fullyParallel: true,
   reporter: [['list']],
-  use: { permissions: ['camera'] },
+  use: { permissions: ['camera'], actionTimeout: 15_000 },
   projects: Object.entries(specs).map(([name, port]) => ({ name, testMatch: `${name}.spec.ts`, use: { baseURL: `http://localhost:${port}` } })),
   webServer: Object.values(specs).map((port) => ({
     command: 'node dist/server/index.js',

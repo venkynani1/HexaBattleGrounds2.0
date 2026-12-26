@@ -76,7 +76,7 @@ function Intel({ view, campus }: { view: PlayerView; campus: CampusView }) {
       <ul className="targets">
         {targets.slice(0, 8).map((t) => (
           <li key={t.id}>
-            <span className="grow"><strong>{t.at!.label}</strong><span className="small soft">{t.at!.where}. {t.missions!.filter((m) => !m.done).length} open, up to {t.points} points</span></span>
+            <span className="grow"><strong>{t.at!.label}</strong><span className="small soft">{t.at!.where}. {t.missions!.filter((m) => !m.done).length} open, up to {t.points} points{t.full && '. Crowded right now'}</span>{t.spot && (t.spot.landmark || t.spot.approach) && <span className="small">{[t.spot.landmark, t.spot.approach].filter(Boolean).join('. ')}</span>}</span>
             <MarkButton view={view} stationId={t.id} />
           </li>
         ))}

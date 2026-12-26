@@ -4,6 +4,7 @@ import type { PlayerView } from '../../shared/protocol.ts';
 import { Button, Qr, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { squadNumber } from '../lib/names.ts';
+import { EquipmentCheck } from './equipment.tsx';
 import { LocationGate } from './hunt.tsx';
 import { Formation } from './roles.tsx';
 import { SquadPhoto } from './photo.tsx';
@@ -17,6 +18,8 @@ export function Lobby({ view }: { view: PlayerView }) {
   const [scanning, setScanning] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const invite = `${location.origin}/join/${match.code}?squad=${squad.code}`;
+  // What the server would refuse, in the order in which it asks for it.
+  const blocker = me.ready ? '' : me.mustShare && !me.sharing ? 'Turn on location first' : !match.config.practice && me.issues.some((i) => i.key === 'scanner' || i.key === 'shooter') ? 'Check your camera first' : '';
   const missing = ROLES.filter((r) => !squad.members.some((m) => m.role === r));
 
   const share = async () => {
@@ -40,6 +43,7 @@ export function Lobby({ view }: { view: PlayerView }) {
 
       <SquadPhoto view={view} />
 
+      <EquipmentCheck view={view} />
       <LocationGate view={view} />
 
       {missing.length > 0 && (
@@ -64,7 +68,7 @@ export function Lobby({ view }: { view: PlayerView }) {
       <Button kind="quiet" onClick={() => setLeaving(true)}>Leave squad</Button>
       <div className="ready-bar">
         <p className="small">{board.length} {board.length === 1 ? 'squad' : 'squads'} in the lobby. The Game Master starts the match.</p>
-        <Button kind={me.ready ? 'quiet' : 'main'} disabled={!me.ready && me.mustShare && !me.sharing} onClick={() => send({ type: 'ready', ready: !me.ready })}>{me.ready ? 'I’m not ready' : me.mustShare && !me.sharing ? 'Turn on location first' : 'I’m ready'}</Button>
+        <Button kind={me.ready ? 'quiet' : 'main'} disabled={blocker !== ''} onClick={() => send({ type: 'ready', ready: !me.ready })}>{me.ready ? 'I’m not ready' : blocker || 'I’m ready'}</Button>
       </div>
 
       {scanning && (

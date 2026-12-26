@@ -99,6 +99,10 @@ export const WORLD_EVENT_INFO: Record<WorldEventKind, { name: string; blurb: str
 
 /** Events with rules and rewards of their own, on top of the ones above. */
 export const SPECIALS = ['photo', 'golden', 'sync', 'landmark', 'transmission', 'control'] as const;
+/** How many of a squad have to stay checked in to hold a control zone. */
+export const HOLDERS = 2;
+/** A squad's own copy of a coded transmission is a mission with this in front of the event's id. */
+export const EVENT_MISSION = 'event-';
 export type SpecialKind = (typeof SPECIALS)[number];
 export const SPECIAL_INFO: Record<SpecialKind, { name: string; blurb: string }> = {
   photo: { name: 'Prop photo', blurb: 'The first entry you accept wins. Squads can type the prop card’s code instead.' },

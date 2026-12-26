@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ROLE_INFO, SHOOTER, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
-import type { CampusView, PlayerView } from '../../shared/protocol.ts';
+import type { CampusView, PlayerView, SpecialView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
 import { Button, Countdown, Meter } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -36,6 +36,8 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
   const { match, squad } = view;
   const [tab, setTab] = useState<Tab>('map');
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const close = useCallback(() => setOverlay(null), []);
+  const special = view.specials.find((ev) => ev.running && ev.forUs && !ev.won);
   const openMissions = view.missions.filter((m) => m.status !== 'done').length;
   // A board needs the whole screen. Someone who has yet to check in there still needs the Scan button.
   const solving = tab === 'missions' && (view.missions.some((m) => m.status === 'active' && m.here && m.type !== 'relay') || Boolean(view.core?.here && view.core.stage !== 'captured'));
@@ -56,7 +58,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
   return (
     <div className={`game ${match.status} on-${tab} ${solving ? 'solving' : ''}`}>
       <TopBar view={view} />
-      <Alerts view={view} />
+      <Alerts view={view} onMissions={() => setTab('missions')} special={tab === 'missions' ? undefined : special} />
       {tab === 'map' ? (
         <main className="battlefield">
           {match.config.hunt ? <LocationMap view={view} /> : <CampusMap view={view} campus={campus} />}
@@ -65,7 +67,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
       ) : (
         <main className="tab-body">
           {view.me.mustShare && <LocationGate view={view} />}
-          {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} />}
+          {tab === 'missions' && <Missions view={view} onScan={() => setOverlay('scan')} onMap={() => setTab('map')} />}
           {tab === 'squad' && <SquadTab view={view} campus={campus} />}
           {tab === 'scores' && <div className="stack loose"><h2>Leaderboard</h2><Board mine={squad.id} />{match.config.hunt && <RivalList view={view} />}</div>}
         </main>
@@ -87,7 +89,7 @@ export function Game({ view, campus }: { view: PlayerView; campus: CampusView })
         </nav>
       </div>
       {overlay === 'scan' && <Scanner title="Scan a station" hint="Point at the station’s QR code." manualLabel="Code printed on the station poster" onCode={scan} onClose={() => setOverlay(null)} />}
-      {overlay === 'shoot' && <Shooter view={view} onClose={() => setOverlay(null)} />}
+      {overlay === 'shoot' && <Shooter view={view} onClose={close} />}
       {overlay === 'badge' && <Badge view={view} onClose={() => setOverlay(null)} />}
     </div>
   );
@@ -147,20 +149,25 @@ function TopBar({ view }: { view: PlayerView }) {
       <div className="phase"><span>{phase.name}</span><strong><Countdown to={phase.to} /></strong></div>
       <div className="score"><strong className="tabular">{squad.score}</strong><span>points</span></div>
       {pass && (
-        <div className={`pips ${pass.code || pass.scanned ? 'full' : ''}`} role="meter" aria-label="QR codes solved" aria-valuenow={pass.solved} aria-valuemin={0} aria-valuemax={pass.needed}>
+        <div className={`pips ${pass.code || pass.scanned ? 'full' : ''}`} role="meter" aria-label="QR codes solved" aria-valuenow={pass.solved + pass.credits} aria-valuemin={0} aria-valuemax={pass.needed}>
           <span>{pass.scanned ? 'In the final' : pass.code ? 'Pass ready' : 'Pass'}</span>
-          {pass.needed <= 12 ? Array.from({ length: pass.needed }, (_, i) => <i key={i} className={i < pass.solved ? 'on' : ''} />) : <b>{pass.solved} of {pass.needed}</b>}
+          {pass.needed <= 12 ? Array.from({ length: pass.needed }, (_, i) => <i key={i} className={i < pass.solved ? 'on' : i < pass.solved + pass.credits ? 'on made-up' : ''} />) : <b>{pass.solved + pass.credits} of {pass.needed}</b>}
         </div>
       )}
     </header>
   );
 }
 
-function Alerts({ view }: { view: PlayerView }) {
+function Alerts({ view, special, onMissions }: { view: PlayerView; special?: SpecialView; onMissions: () => void }) {
   const { match, me, squad, events } = view;
   const now = useMatchNow();
   return (
     <div className="alerts">
+      {squad.wave && now < squad.wave.from && <p className="alert-line event-line"><strong>Group {squad.wave.number} of {squad.wave.of}: wait here.</strong> Walk to your spawn in <Countdown to={squad.wave.from} />. This keeps the paths clear.</p>}
+      {squad.members.filter((m) => m.canHelp).map((m) => <p key={m.id} className="alert-line help-line"><Icon name="medic" size={20} /><span className="grow">{m.name} is down here{m.helpers.length > 0 && `, ${m.helpers.length} of 2 helping`}</span><button type="button" onClick={() => void send({ type: 'help', targetId: m.id })}>Help up</button></p>)}
+      {me.presence?.full && <p className="alert-line event-line">It is crowded here.{match.config.shooter && ' Shooting is off.'} Step aside, or try another QR code.</p>}
+      {me.presence?.quietUntil && <p className="alert-line event-line"><strong>No shooting here</strong> for <Countdown to={me.presence.quietUntil} /></p>}
+      {special && <p className="alert-line special-line"><Icon name="star" size={20} /><span className="grow"><strong>{special.name}</strong> +{special.points}, <Countdown to={special.until} /> left</span><button type="button" onClick={onMissions}>Open</button></p>}
       {me.zoneHitAt !== null && <p className="alert-line zone-line" role="alert"><Icon name="warning" size={26} /><span><strong>Outside the zone</strong> −{match.config.zoneDamage} HP in <Countdown to={me.zoneHitAt} />. Walk to an open zone and scan there.</span></p>}
       {match.nextRing?.warned && <p className="alert-line ring-line"><Icon name="warning" size={20} />Zone shrinks in <Countdown to={match.nextRing.at} />{view.closing.length > 0 && <> QR {view.closing.join(', ')} will close.</>}</p>}
       {squad.order && now < squad.order.at + ORDER_SHOWN_MS && <p className="alert-line order-line"><Icon name="gunner" size={20} />{squad.order.by}: {squad.order.text}</p>}

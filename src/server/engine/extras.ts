@@ -1,4 +1,5 @@
 import type { MissionDef } from '../../shared/campus.ts';
+import { EVENT_MISSION } from '../../shared/constants.ts';
 import type { MissionType } from '../../shared/constants.ts';
 import type { Engine } from './engine.ts';
 import { solvedEvent } from './events.ts';
@@ -13,9 +14,8 @@ import type { Player, Squad } from './state.ts';
 
 export const CATCH_UP = 'catchup';
 export const SIDE = 'side';
-export const EVENT_PREFIX = 'event-';
 /** What they are counted under in the statistics. */
-export const kindOf = (id: string): string => (id.startsWith(EVENT_PREFIX) ? 'event' : id);
+export const kindOf = (id: string): string => (id.startsWith(EVENT_MISSION) ? 'event' : id);
 
 const TYPES: MissionType[] = ['cages', 'mines', 'blueprint', 'guards', 'rotor', 'gates', 'liars', 'getaway', 'laser', 'breaker'];
 
@@ -97,7 +97,7 @@ export function solved(e: Engine, squad: Squad, def: MissionDef): string {
     e.emit({ squadId: squad.id }, 'mission.done', note, 'good', { missionId: def.id, points: def.points });
     return note;
   }
-  return solvedEvent(e, squad, def.id.slice(EVENT_PREFIX.length));
+  return solvedEvent(e, squad, def.id.slice(EVENT_MISSION.length));
 }
 
 /** None of these cost health: a squad that needs a catch-up is behind already. */
@@ -106,5 +106,5 @@ export function failed(e: Engine, squad: Squad, def: MissionDef, text: string, a
   const readyAt = at + e.state.config.challengeCooldownSec * 1000;
   if (def.id === CATCH_UP) squad.catchup!.readyAt = readyAt;
   if (def.id === SIDE) squad.side!.readyAt = readyAt;
-  e.emit({ squadId: squad.id }, 'mission.failed', def.id.startsWith(EVENT_PREFIX) ? text : `${text}. You get a new one after the cooldown`, 'bad');
+  e.emit({ squadId: squad.id }, 'mission.failed', def.id.startsWith(EVENT_MISSION) ? text : `${text}. You get a new one after the cooldown`, 'bad');
 }

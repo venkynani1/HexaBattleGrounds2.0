@@ -55,6 +55,6 @@ export function watchOutlooks(e: Engine): void {
     }
     const missing = o.needed - o.solved - o.credits - o.remaining;
     e.emit({ host: true }, 'outlook', `${squad.name} can no longer earn the pass with the open QR codes: ${have} so far, ${o.remaining} left. ${e.state.config.catchUp ? `They can do ${missing} catch-up ${missing === 1 ? 'challenge' : 'challenges'}` : 'Open more stations, or give them a pass'}`, 'bad', { squadId: squad.id });
-    if (e.state.config.catchUp) e.emit({ squadId: squad.id }, 'outlook', `Too few QR codes are left for your pass. You can make up ${missing} with catch-up ${missing === 1 ? 'a challenge' : 'challenges'} at any open station`.replace('catch-up a challenge', 'a catch-up challenge'), 'warn');
+    if (e.state.config.catchUp) e.emit({ squadId: squad.id }, 'outlook', `Too few QR codes are left for your pass. You can make up ${missing === 1 ? 'one with a catch-up challenge' : `${missing} with catch-up challenges`} at any open station`, 'warn');
   }
 }

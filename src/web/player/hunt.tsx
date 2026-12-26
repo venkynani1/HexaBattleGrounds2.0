@@ -5,19 +5,23 @@ import { Icon } from '../ui/icons.tsx';
 import { ageText } from '../ui/people.tsx';
 import { MarkButton } from './desk.tsx';
 import { turnOnLocation } from './location.ts';
-import { useStore } from './store.ts';
+import { send, useStore } from './store.ts';
 
-/** The one screen that asks for location, and says exactly what happens to it. */
+/** The one screen that asks for location. It says who sees what, and for how long, before the phone's own question comes up. */
 export function LocationGate({ view }: { view: PlayerView }) {
   const { match, me } = view;
+  const { gpsKeepSec, rivalGridM } = match.config;
   if (!match.config.hunt || me.sharing) return null;
   return (
     <section className="location-gate">
       <h3>{me.mustShare ? 'Turn on location to play' : 'Share your location?'}</h3>
-      <p>During the match, every player and the Game Master see you on the map: your phone’s position, or your last scan when it has none.</p>
-      <p className="small">It starts and stops with the match. Only your latest spot is kept, and it is wiped at the end.</p>
+      <dl className="facts">
+        <div><dt>Who sees it</dt><dd>Everyone in this match, on the map. Your squad and the Game Master see the exact spot. {rivalGridM > 0 ? `Rivals see it rounded to ${rivalGridM} metres.` : 'Rivals do too.'}</dd></div>
+        <div><dt>When</dt><dd>Only from the start of deployment to the end of the match, while this page is open.</dd></div>
+        <div><dt>How long it is kept</dt><dd>Only the latest spot, for {gpsKeepSec < 120 ? `${gpsKeepSec} seconds` : `${Math.round(gpsKeepSec / 60)} minutes`} at most. No trail and no history. It is deleted at once if you turn this off, and when the match ends.</dd></div>
+      </dl>
       <Button kind="main" onClick={turnOnLocation}>Turn on location</Button>
-      <p className="small soft">{me.mustShare ? 'Rather not? Ask the Game Master, who can let you play without it.' : 'You can play without it.'}</p>
+      <p className="small">Your phone asks you next. You can say no{me.mustShare ? ' and ask the Game Master to let you play with QR codes only' : ' and play with QR codes only'}. Then others see just the number of the last QR code you scanned.</p>
     </section>
   );
 }
@@ -26,7 +30,8 @@ export function PassCard({ view }: { view: PlayerView }) {
   const { pass } = view.squad;
   const { match } = view;
   if (!pass || match.status === 'deploy' || match.challengeAt) return null;
-  if (pass.scanned) return <section className="pass-card in"><Icon name="check" size={30} /><div><h3>You are in the final challenge</h3><p className="small">{match.challengeDue === null ? 'Be at the Shadow Core when the zone closes.' : <>It starts for everyone in <Countdown to={match.challengeDue} />, or sooner. Check in at the Core now.</>}</p></div></section>;
+  const core = view.squad.corePoint;
+  if (pass.scanned) return <section className="pass-card in"><Icon name="check" size={30} /><div><h3>You are in the final challenge</h3><p className="small">{match.challengeDue === null ? 'Be at the Shadow Core when the zone closes.' : <>It starts for everyone in <Countdown to={match.challengeDue} />, or sooner. Check in{core ? ` at ${core}` : ' at the Core'} now.</>}</p></div></section>;
   if (pass.code) {
     return (
       <section className="pass-card earned">
@@ -39,14 +44,48 @@ export function PassCard({ view }: { view: PlayerView }) {
       </section>
     );
   }
-  if (match.status === 'finale') return <section className="pass-card"><div><h3>No pass this time</h3><p>Your squad solved {pass.solved} of {pass.needed} QR codes. Your points still count. Stay where you are, or watch the final at the Shadow Core.</p></div></section>;
+  if (match.status === 'finale') return <><section className="pass-card"><div><h3>No pass this time</h3><p>Your squad has {pass.solved + pass.credits} of {pass.needed}. Your points still count. Stay where you are, or watch the final at the Shadow Core.</p></div></section><SideMission view={view} /></>;
+  const have = pass.solved + pass.credits;
   return (
     <section className="pass-card">
       <div className="grow stack tight">
-        <span className="row apart"><strong>Pass to the final</strong><span className="tabular">{pass.solved} of {pass.needed} QR codes solved</span></span>
-        <Meter value={pass.solved} max={pass.needed} label="QR codes solved" />
-        <span className="small soft">Solve one challenge at a QR code and it counts. The rest there are extra points.{view.squad.unfound > 0 && ` ${view.squad.unfound} open QR codes are still hidden from you.`}</span>
+        <span className="row apart"><strong>Pass to the final</strong><span className="tabular">{have} of {pass.needed}</span></span>
+        <Meter value={have} max={pass.needed} label="Progress to the pass" />
+        <span className="small soft">{pass.solved} different QR codes solved{pass.credits > 0 && `, ${pass.credits} made up with catch-ups`}. One solved challenge counts a QR code. The rest there are extra points.{view.squad.unfound > 0 && ` ${view.squad.unfound} open QR codes are still hidden from you.`}</span>
+        <PassOutlook view={view} />
       </div>
+    </section>
+  );
+}
+
+/** Says early, and in plain words, when the pass is getting out of reach, and what to do about it. */
+function PassOutlook({ view }: { view: PlayerView }) {
+  const { outlook, catchUp } = view.squad;
+  const now = useMatchNow();
+  if (!outlook) return null;
+  return (
+    <>
+      {outlook.state === 'risk' && <p className="outlook risk"><strong>Time is getting short.</strong> You need {outlook.needed - outlook.solved - outlook.credits} more. At a normal pace there is time for about {outlook.likely}. Pick QR codes close to you and keep walking, not running.</p>}
+      {outlook.state === 'impossible' && !catchUp && <p className="outlook risk">Too few QR codes are left for the pass. Keep playing for points, and ask the Game Master.</p>}
+      {catchUp && !catchUp.running && (
+        <div className="outlook catch-up">
+          <p><strong>Catch-up challenges</strong> Too few QR codes are left for your pass. Each catch-up you solve makes up for one, {catchUp.left} at most. Do them at any open station.</p>
+          <Button disabled={catchUp.readyAt > now || !view.me.presence} onClick={() => send({ type: 'catchup.start' })}>{catchUp.readyAt > now ? <>Next one in <Countdown to={catchUp.readyAt} /></> : view.me.presence ? 'Start a catch-up' : 'Check in at a station first'}</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function SideMission({ view }: { view: PlayerView }) {
+  const { side } = view.squad;
+  const now = useMatchNow();
+  if (!side || side.running) return null;
+  return (
+    <section className="mission event">
+      <header><h3>Side mission</h3><strong className="reward">+{view.match.config.points.side}</strong></header>
+      <p>Optional, and worth much less than the final. Solve it together from where you are.</p>
+      <Button kind="main" disabled={side.readyAt > now} onClick={() => send({ type: 'side.start' })}>{side.readyAt > now ? <Countdown to={side.readyAt} /> : 'Start it'}</Button>
     </section>
   );
 }

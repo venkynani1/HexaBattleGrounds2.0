@@ -114,6 +114,7 @@ input[type='checkbox'] { width: 1.35rem; height: 1.35rem; accent-color: var(--si
 .station[role='button'] { cursor: pointer; }
 .station:focus-visible { outline: none; } .station:focus-visible .pin { stroke: var(--info); stroke-width: 6; }
 @keyframes ping { from { transform: scale(0.8); opacity: 1; } to { transform: scale(2); opacity: 0; } }
+[data-calm] *, [data-calm] ::before, [data-calm] ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
 
 .role-name { font: 700 1rem/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; color: var(--role); }

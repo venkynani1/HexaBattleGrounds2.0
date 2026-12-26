@@ -1,14 +1,14 @@
 import { ROLES } from '../../shared/constants.ts';
 import type { Role } from '../../shared/constants.ts';
 import type { MissionDef } from '../../shared/campus.ts';
-import { SPECIAL_INFO, SQUAD_SIZE, WORLD_EVENT_INFO } from '../../shared/constants.ts';
+import { EVENT_MISSION, SPECIAL_INFO, SQUAD_SIZE, WORLD_EVENT_INFO } from '../../shared/constants.ts';
 import type { CampusView, HostSpecialView, HostView, SpecialView, TallyView, MissionView, PuzzleView, PlayerView, StationView, ZoneStateView } from '../../shared/protocol.ts';
 import { canHelp, quietUntil } from './combat.ts';
 import { capacityOf, capacityPlan, isFull, occupancy } from './crowd.ts';
 import type { Occupancy } from './crowd.ts';
 import type { Engine } from './engine.ts';
 import { eligible, specials } from './events.ts';
-import { CATCH_UP, catchUpLeft, EVENT_PREFIX, SIDE, sideOpen } from './extras.ts';
+import { CATCH_UP, catchUpLeft, SIDE, sideOpen } from './extras.ts';
 import { outlook } from './outlook.ts';
 import { issuesOf, notReady } from './readiness.ts';
 import { challengeDue, circleView, exactPlace, isOutside, knows, publicName, solvedQrs, whereIs } from './hunt.ts';
@@ -215,7 +215,7 @@ function specialView(e: Engine, p: Player, squad: Squad, ev: Special): SpecialVi
   return {
     id: ev.id, kind: ev.kind, name: SPECIAL_INFO[ev.kind].name, running: on, startsAt: ev.startsAt, until: ev.until, points: ev.points,
     text: ev.status === 'planned' ? '' : ev.text, hint: mine?.hint ? ev.hint : null, hintCost: on && forUs && ev.hint && !mine?.hint ? e.state.config.points.hint : null,
-    won: Boolean(mine?.won), forUs, started: Boolean(squad.missions[EVENT_PREFIX + ev.id]),
+    won: Boolean(mine?.won), forUs, started: Boolean(squad.missions[EVENT_MISSION + ev.id]),
     sync: on && ev.kind === 'sync' ? { confirmed: Object.entries(mine?.confirmed ?? {}).filter(([, at]) => at > since).map(([id]) => id), needed: e.minPresent(squad.id, SQUAD_SIZE) } : null,
     hold: on && ev.kind === 'control' && station ? { station: knows(e, squad, station) ? station.label : e.qrName(station), heldMs: Math.floor((mine?.held ?? 0) / 1000) * 1000, needMs: e.state.config.holdSec * 1000, contested: ev.contested ?? false, holding: e.presence(p)?.station.id === station.id } : null,
     photo: ev.kind === 'photo' ? { status: photo?.status ?? 'none', seq: photo?.seq ?? null, reason: photo?.reason ?? '', canType: true, lockedUntil: mine?.lockedUntil ?? 0 } : null,

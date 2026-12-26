@@ -21,11 +21,22 @@ export function stayConnected(s: Socket, setOnline: (online: boolean) => void, m
     if (reason === 'io server disconnect') s.connect();
   });
   s.on('rotate', () => { s.disconnect().connect(); });
+  /** A phone that wakes up, or finds a network again, should not wait for the next try on the timetable. */
+  const hurry = () => {
+    if (resting || !s.active) return;
+    if (!s.connected) s.disconnect().connect();
+    // It may only look connected. One round trip settles it.
+    else s.timeout(4_000).emit('hello', (e: Error | null) => { if (e) s.disconnect().connect(); else setOnline(true); });
+  };
   const active = () => {
     used = Date.now();
     if (resting) { resting = false; s.connect(); }
   };
-  const seen = () => { if (!document.hidden) active(); };
+  const seen = () => { if (!document.hidden) { active(); hurry(); } };
+  addEventListener('online', hurry);
+  // The phone itself knows first, long before the server misses an answer.
+  const cut = () => setOnline(false);
+  addEventListener('offline', cut);
   addEventListener('pointerdown', active, { passive: true });
   addEventListener('keydown', active, { passive: true });
   document.addEventListener('visibilitychange', seen);
@@ -35,6 +46,8 @@ export function stayConnected(s: Socket, setOnline: (online: boolean) => void, m
     s.disconnect();
   }, 60_000);
   return () => {
+    removeEventListener('online', hurry);
+    removeEventListener('offline', cut);
     removeEventListener('pointerdown', active);
     removeEventListener('keydown', active);
     document.removeEventListener('visibilitychange', seen);

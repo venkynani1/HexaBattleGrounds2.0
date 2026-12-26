@@ -1,10 +1,10 @@
-import { SPECIAL_INFO, SQUAD_SIZE } from '../../shared/constants.ts';
+import { EVENT_MISSION, HOLDERS, SPECIAL_INFO, SQUAD_SIZE } from '../../shared/constants.ts';
 import type { SpecialKind } from '../../shared/constants.ts';
 import type { Checkpoint } from '../../shared/campus.ts';
 import type { PlanEvent } from '../../shared/protocol.ts';
 import { isFull } from './crowd.ts';
 import type { Engine } from './engine.ts';
-import { EVENT_PREFIX, makeDef } from './extras.ts';
+import { makeDef } from './extras.ts';
 import { whereIs } from './hunt.ts';
 import { newId, pick, seededRandom } from './ids.ts';
 import { endsAt, open } from './missions.ts';
@@ -23,7 +23,6 @@ const MAX_AT_ONCE = 2;
 const HOLD_FRESH_MS = 180_000;
 /** Leave the zone alone for longer than this and the time held starts again. */
 const ABANDONED_MS = 60_000;
-const HOLDERS = 2;
 
 const PROPS = ['a fictional number plate card', 'an Office Shadows sign', 'a sealed evidence envelope', 'a paper hat from the props box'] as const;
 
@@ -57,7 +56,7 @@ export function plan(e: Engine, input: PlanEvent): string {
     const good = e.openStations().filter((c) => endsAt(e, c) >= until && !taken.has(c.id) && !e.zoneOf(c).core && !isFull(e, c) && (input.kind !== 'landmark' || c.clue || input.text));
     if (input.stationId) {
       station = e.station(input.stationId);
-      must(good.some((c) => c.id === station!.id), 'closed', `${station.label} cannot host this event. It is closed, closes too soon, is full, is in use${input.kind === 'landmark' ? ' or has no clue' : ''}`);
+      must(good.some((c) => c.id === station!.id), 'closed', `${station.label} cannot host this event. It is closed, closes too soon, is full, is in use, belongs to the final${input.kind === 'landmark' ? ' or has no clue' : ''}`);
     } else {
       must(good.length, 'closed', 'No open station can host this event');
       station = pick(e.random, good);
@@ -102,7 +101,7 @@ function begin(e: Engine, ev: Special): void {
 
 function stop(e: Engine, ev: Special, how: 'ended' | 'cancelled', why: string): void {
   ev.status = how;
-  for (const squad of Object.values(e.state.squads)) delete squad.missions[EVENT_PREFIX + ev.id];
+  for (const squad of Object.values(e.state.squads)) delete squad.missions[EVENT_MISSION + ev.id];
   tell(e, ev, how === 'ended' ? 'event.end' : 'event.cancelled', `${name(ev)} ${how === 'ended' ? 'is over' : 'was cancelled'}: ${why}`, how === 'ended' ? 'info' : 'warn');
 }
 
@@ -127,7 +126,7 @@ export function run(e: Engine): void {
 
 /** The finale ends every event. Photos that were in time can still be judged. */
 export function endAll(e: Engine): void {
-  for (const ev of specials(e)) if (ev.status === 'running' || ev.status === 'planned') { ev.status = 'ended'; for (const squad of Object.values(e.state.squads)) delete squad.missions[EVENT_PREFIX + ev.id]; }
+  for (const ev of specials(e)) if (ev.status === 'running' || ev.status === 'planned') { ev.status = 'ended'; for (const squad of Object.values(e.state.squads)) delete squad.missions[EVENT_MISSION + ev.id]; }
 }
 
 /* ---------- Rewards ---------- */
@@ -182,10 +181,10 @@ export function startTransmission(e: Engine, p: Player, squad: Squad, id: string
   e.requireActive(p);
   const ev = running(e, id, squad, 'transmission');
   must(!ev.entries[squad.id]?.won, 'already', 'Your squad has already decoded this');
-  must(!squad.missions[EVENT_PREFIX + id], 'already', 'Your squad is already working on it');
+  must(!squad.missions[EVENT_MISSION + id], 'already', 'Your squad is already working on it');
   const left = Math.floor((ev.until - e.clock) / 1000);
   must(left >= 45, 'closing', 'There is too little time left for this one');
-  open(e, squad, makeDef(e, squad, EVENT_PREFIX + id, { title: name(ev), brief: ev.text, points: ev.points, timeLimitSec: left, difficulty: 1 }), true);
+  open(e, squad, makeDef(e, squad, EVENT_MISSION + id, { title: name(ev), brief: ev.text, points: ev.points, timeLimitSec: left, difficulty: 1 }), true);
   e.emit({ squadId: squad.id }, 'mission.start', `${p.name} opened the coded transmission`);
   return { note: 'Transmission open' };
 }

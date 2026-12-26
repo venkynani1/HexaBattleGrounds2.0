@@ -4,7 +4,7 @@ import { ITEM_INFO, ROLE_INFO } from '../../shared/constants.ts';
 import type { ItemKind } from '../../shared/constants.ts';
 import type { CampusView, MemberView, PlayerView } from '../../shared/protocol.ts';
 import { useMatchNow } from '../lib/clock.ts';
-import { isMuted, setMuted } from '../lib/feedback.ts';
+import { isCalm, isMuted, isStill, setCalm, setMuted, setStill } from '../lib/feedback.ts';
 import { Button, Countdown, Meter, Sheet } from '../ui/common.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Desk } from './desk.tsx';
@@ -64,6 +64,7 @@ function Member({ m, view }: { m: MemberView; view: PlayerView }) {
         <Meter value={m.hp} max={match.config.maxHp} label={`${m.name}’s health`} tone={m.shield > 0 ? 'shielded' : m.hp <= 25 ? 'low' : m.hp <= 50 ? 'mid' : ''} />
         <span className="small soft">{status}</span>
       </div>
+      {!canTreat && m.canHelp && <Button kind="main" onClick={() => send({ type: 'help', targetId: m.id })}>{m.helpers.includes(me.id) ? 'Pressed' : 'Help up'}{m.helpers.length > 0 && ` ${m.helpers.length}/2`}</Button>}
       {canTreat && (
         <Button kind="main" disabled={readyAt > now} onClick={() => send({ type: down ? 'revive' : 'heal', targetId: m.id })}>{readyAt > now ? <Countdown to={readyAt} /> : down ? 'Revive' : 'Heal'}</Button>
       )}
@@ -74,6 +75,9 @@ function Member({ m, view }: { m: MemberView; view: PlayerView }) {
 function Settings({ view }: { view: PlayerView }) {
   const { log, toast } = useStore();
   const [muted, setMutedState] = useState(isMuted());
+  const [still, setStillState] = useState(isStill());
+  const [calm, setCalmState] = useState(isCalm());
+  const { me } = view;
   const location = useSharesLocation();
   const { hunt } = view.match.config;
   const [reporting, setReporting] = useState(false);
@@ -87,8 +91,12 @@ function Settings({ view }: { view: PlayerView }) {
       <h3>Safety and settings</h3>
       <Button kind="danger" onClick={() => setReporting(true)}><Icon name="warning" />Report a safety problem</Button>
       <label className="check"><input type="checkbox" checked={!muted} onChange={(e) => { setMuted(!e.target.checked); setMutedState(!e.target.checked); }} />Sound effects</label>
+      {'vibrate' in navigator && <label className="check"><input type="checkbox" checked={!still} onChange={(e) => { setStill(!e.target.checked); setStillState(!e.target.checked); }} />Vibration</label>}
+      <label className="check"><input type="checkbox" checked={calm} onChange={(e) => { setCalm(e.target.checked); setCalmState(e.target.checked); }} />Less motion: no shaking and no flashing</label>
+      {view.match.config.shooter && <label className="check"><input type="checkbox" checked={!me.noTarget} onChange={(e) => void send({ type: 'target', on: e.target.checked })} />Take part in shooting. Off, nobody can hit you, and you cannot shoot</label>}
       <label className="check"><input type="checkbox" checked={location} onChange={(e) => (e.target.checked ? void turnOnLocation() : turnOffLocation())} />{hunt ? 'Share my location during the match' : 'Share location when scanning outdoors'}</label>
-      <p className="small soft">{hunt ? `Everyone in the match sees it. Only your latest spot is kept, and it is wiped when the match ends.${view.me.mustShare ? ' Without it you cannot scan.' : ''}` : 'Optional. It is sent only when you scan, checked once against the station, and not stored.'}</p>
+      {hunt && !location && <p className="small" role="status">{me.sharing ? 'Removing your position…' : 'Your phone’s position is off every map. Others see only the number of the last QR code you scanned.'}</p>}
+      <p className="small soft">{hunt ? `Everyone in the match sees it. Only your latest spot is kept, for ${view.match.config.gpsKeepSec} seconds at most, and it is wiped when the match ends.${me.mustShare ? ' Without it you cannot scan, unless the Game Master lets you play with QR codes only.' : ''}` : 'Optional. It is sent only when you scan, checked once against the station, and not stored.'}</p>
       <details><summary>What has happened</summary><ul className="log">{log.map((n) => <li key={n.id}>{n.text}</li>)}</ul></details>
       <p className="small soft">Match {view.match.code}. Squad code {view.squad.code}.</p>
       {reporting && (

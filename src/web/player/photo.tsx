@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
 import type { PlayerView } from '../../shared/protocol.ts';
 import { api } from '../lib/api.ts';
 import { drawFramed, framedPhoto, openImage, PHOTO_HEIGHT, PHOTO_WIDTH, usePhoto } from '../lib/photo.ts';
@@ -54,7 +54,10 @@ export function SquadPhoto({ view }: { view: PlayerView }) {
   );
 }
 
-function Framer({ image, onClose, onSave }: { image: HTMLImageElement; onClose: () => void; onSave: (f: Framing) => Promise<void> }) {
+/** Preview, framing and consent before any picture leaves the phone. */
+export function Framer({ image, onClose, onSave, onRetake, title = 'Frame your squad', agree = 'Everyone in this photo agrees to our squad and the Game Master having it, and to teammates sharing it', children }: {
+  image: HTMLImageElement; onClose: () => void; onSave: (f: Framing) => Promise<void>; onRetake?: () => void; title?: string; agree?: string; children?: ReactNode;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; from: Framing } | null>(null);
   const [framing, setFraming] = useState<Framing>({ zoom: 1, x: 0, y: 0 });
@@ -67,13 +70,14 @@ function Framer({ image, onClose, onSave }: { image: HTMLImageElement; onClose: 
     setFraming({ ...from, x: clamp(from.x - ((e.clientX - x) / width) * 2), y: clamp(from.y - ((e.clientY - y) / width) * 2) });
   };
   return (
-    <Sheet title="Frame your squad" onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="photo-frame" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: framing }; }} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-        <canvas ref={canvas} width={PHOTO_WIDTH} height={PHOTO_HEIGHT} aria-label="Preview of the squad photo" />
+        <canvas ref={canvas} width={PHOTO_WIDTH} height={PHOTO_HEIGHT} aria-label="Preview of the photo" />
       </div>
       <div className="photo-zoom"><label htmlFor="zoom">Zoom</label><input id="zoom" type="range" min="1" max="3" step="0.01" value={framing.zoom} onChange={(e) => setFraming({ ...framing, zoom: Number(e.target.value) })} /><span className="small soft">Drag the picture to move it.</span></div>
-      <label className="check"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />Everyone in this photo agrees to our squad and the Game Master having it, and to teammates sharing it</label>
-      <Button kind="main" disabled={!agreed} onClick={() => onSave(framing)}>Use this photo</Button>
+      <label className="check"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />{agree}</label>
+      {children}
+      <div className="row wrap">{onRetake && <Button className="grow" onClick={onRetake}>Take it again</Button>}<Button kind="main" className="grow" disabled={!agreed} onClick={() => onSave(framing)}>Use this photo</Button></div>
     </Sheet>
   );
 }

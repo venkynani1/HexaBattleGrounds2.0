@@ -2,23 +2,28 @@ import type { DecodeReply, DecodeRequest } from './decoder.worker.ts';
 
 export interface SeenCode { text: string; corners: { x: number; y: number }[]; centre: { x: number; y: number } }
 
-export class CameraError extends Error {}
+export type CameraTrouble = 'denied' | 'none' | 'busy';
+export class CameraError extends Error {
+  readonly trouble: CameraTrouble;
+  constructor(trouble: CameraTrouble, message: string) { super(message); this.trouble = trouble; }
+}
+export type Facing = 'environment' | 'user';
 
-export async function openCamera(video: HTMLVideoElement): Promise<MediaStream> {
-  if (!window.isSecureContext) throw new CameraError('The camera only works on a secure (https) address. Ask the Game Master for the right link.');
-  if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('This browser cannot use the camera. Try Chrome or Safari.');
+export async function openCamera(video: HTMLVideoElement, facing: Facing = 'environment'): Promise<MediaStream> {
+  if (!window.isSecureContext) throw new CameraError('none', 'The camera only works on a secure (https) address. Ask the Game Master for the right link.');
+  if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('none', 'This browser cannot use the camera. Try Chrome or Safari.');
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
   } catch (error) {
     const name = error instanceof DOMException ? error.name : '';
-    if (name === 'NotAllowedError') throw new CameraError('Camera access is blocked. Allow it for this site in your browser settings, then try again.');
-    if (name === 'NotFoundError') throw new CameraError('No camera was found on this device.');
-    if (name === 'NotReadableError') throw new CameraError('Another app is using the camera. Close it and try again.');
-    throw new CameraError('The camera did not start. Try again.');
+    if (name === 'NotAllowedError') throw new CameraError('denied', 'Camera access is blocked. Allow it for this site in your browser settings, then try again.');
+    if (name === 'NotFoundError') throw new CameraError('none', 'No camera was found on this device.');
+    if (name === 'NotReadableError') throw new CameraError('busy', 'Another app is using the camera. Close it and try again.');
+    throw new CameraError('busy', 'The camera did not start. Try again.');
   }
   video.srcObject = stream;
   await video.play().catch(() => undefined);

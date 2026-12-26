@@ -238,9 +238,9 @@ test('two squads play a whole match by the classic rules, from sign-up to result
     await owls.medic.reload();
     await expect(owls.medic.locator('.vitals strong.tabular')).toHaveText('100');
     await owls.medic.context().setOffline(true);
-    await expect(owls.medic.getByText('Reconnecting')).toBeVisible({ timeout: 45_000 });
+    await expect(owls.medic.getByText('No connection for')).toBeVisible({ timeout: 45_000 });
     await owls.medic.context().setOffline(false);
-    await expect(owls.medic.getByText('Reconnecting')).toHaveCount(0, { timeout: 20_000 });
+    await expect(owls.medic.getByText('No connection for')).toHaveCount(0, { timeout: 20_000 });
   });
 
   await test.step('a supply drop is announced and collected', async () => {

@@ -1,0 +1,27 @@
+# Render blueprint for the free plan. Nothing here costs money, and nothing is created until you apply it yourself.
+services:
+  - type: web
+    name: office-shadows
+    runtime: node
+    plan: free
+    region: singapore
+    # Dev packages build the pages, so install them even though NODE_ENV is production.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    # Never deploy in the middle of an event.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      # Asked for in the Render dashboard. DATABASE_URL is required here: free instances lose their files on restart.
+      - key: HOST_PASSWORD
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false

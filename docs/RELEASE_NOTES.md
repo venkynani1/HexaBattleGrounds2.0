@@ -32,7 +32,7 @@ even a running one, carries on. [Going back](ROLLBACK.md) works too.
 **Under the hood**
 
 - Progress is saved before a phone hears that it counted. Before, a crash could lose up to two seconds of it.
-- About a third less data than in 1.5.0's way of sending positions, and less again with the low data preset.
+- About 30% less data than in 1.5.0's way of sending positions, in a busy test. The low data preset saves another 13% over a whole event.
 - Tools: `npm run rehearse` plays whole matches on the match clock, and `npm run simulate` runs its own throwaway server.
 
 **Changed settings**

@@ -170,7 +170,7 @@ export const siruseriConfig = (): GameConfig =>
   });
 
 /**
- * The same event with about half the traffic, for free hosting plans and small data plans: the map moves every ten
- * seconds instead of three. Emergency stops, challenges and scores of your own squad are as quick as ever.
+ * The same event with less traffic, for free hosting plans and small data plans: the map moves every ten seconds
+ * instead of three. Emergency stops, challenges and scores of your own squad are as quick as ever.
  */
 export const lowCostConfig = (): GameConfig => GameConfigSchema.parse({ ...siruseriConfig(), mapEverySec: 10 });

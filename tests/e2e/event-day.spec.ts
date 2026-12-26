@@ -44,7 +44,10 @@ test('a full match copes with phones that are not ready, surprise events and an 
     return (await (await fetch('/api/host/campus/sample', { method: 'POST', headers, body: JSON.stringify({ revision }) })).json()).codes as Record<string, string>;
   });
   await host.getByRole('button', { name: 'Rules' }).click();
-  await host.getByRole('button', { name: 'Siruseri event' }).click();
+  await host.getByRole('button', { name: 'Siruseri event, low data' }).click();
+  await expect(host.getByLabel('Seconds between map updates')).toHaveValue('10');
+  await host.getByRole('button', { name: 'Siruseri event', exact: true }).click();
+  await expect(host.getByLabel('Seconds between map updates')).toHaveValue('3');
   await host.getByLabel('QR codes to solve for the pass').fill('3');
   await host.getByRole('button', { name: 'Save rules' }).click();
   await expect(host.getByText('Rules saved')).toBeVisible();

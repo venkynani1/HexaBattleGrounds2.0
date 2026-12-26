@@ -748,7 +748,7 @@ export class Engine {
 /** Fills in what a match saved by an earlier version does not have yet. Everything it does have is kept. */
 function upgrade(state: MatchState): MatchState {
   const { config } = state;
-  if (config.points.hint === undefined || config.postTags === undefined || config.hunt === undefined || config.shooter === undefined || config.challengeCooldownSec === undefined || config.helpUp === undefined) state.config = GameConfigSchema.parse(config);
+  if (config.points.hint === undefined || Object.keys(GameConfigSchema.shape).some((key) => config[key as keyof typeof config] === undefined)) state.config = GameConfigSchema.parse(config);
   let last = Math.max(0, ...Object.values(state.squads).map((q) => q.number ?? 0));
   for (const squad of Object.values(state.squads)) squad.number ??= (last += 1);
   // Puzzles that this version cannot draw or check any more. The squad simply starts that mission again.

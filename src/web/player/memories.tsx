@@ -102,7 +102,7 @@ export function Memories({ view, rank }: { view: PlayerView; rank: number | null
     })().catch(() => undefined);
     return () => { current = false; if (url) URL.revokeObjectURL(url); };
     // The match is over, so only the photo can still change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [photoId, token]);
 
   const files = card ? [new File([card.blob], 'office-shadows-memory-card.jpg', { type: 'image/jpeg' }), ...(photo ? [new File([photo], 'office-shadows-squad.jpg', { type: 'image/jpeg' })] : [])] : [];

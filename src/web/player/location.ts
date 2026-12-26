@@ -64,6 +64,7 @@ export function useLiveLocation(view: PlayerView | null, online: boolean): void 
   const hunt = view?.match?.config.hunt ?? false;
   const heard = view?.me?.sharing ?? false;
   const status = view?.match?.status;
+  const every = Math.max(EVERY_MS, (view?.match?.config.mapEverySec ?? 0) * 1000);
   const running = status === 'deploy' || status === 'live' || status === 'finale';
 
   useEffect(() => { if (hunt && online && on !== heard) void send({ type: 'locate', on }, true); }, [hunt, online, on, heard]);
@@ -75,12 +76,12 @@ export function useLiveLocation(view: PlayerView | null, online: boolean): void 
     const watch = navigator.geolocation.watchPosition((p) => {
       const position = read(p);
       const since = last ? performance.now() - last.at : Infinity;
-      if (since < EVERY_MS || (last && since < STILL_HERE_MS && metresBetween(last.position, position) < MOVED_M)) return;
+      if (since < every || (last && since < STILL_HERE_MS && metresBetween(last.position, position) < MOVED_M)) return;
       last = { position, at: performance.now() };
       const consent = useStore.getState().view?.me.consent;
       // Under the permission the server knows about. One that was sent before a withdrawal no longer counts.
       void send({ type: 'locate', on: true, position, consent }, true);
     }, (e) => { if (e.code === e.PERMISSION_DENIED) remember(false); }, WANTED);
     return () => navigator.geolocation.clearWatch(watch);
-  }, [hunt, on, heard, running]);
+  }, [hunt, on, heard, running, every]);
 }

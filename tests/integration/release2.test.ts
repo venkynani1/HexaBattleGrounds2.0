@@ -5,7 +5,8 @@ import { CampusSchema } from '../../src/shared/campus.ts';
 import type { Campus } from '../../src/shared/campus.ts';
 import { practiceConfig } from '../../src/shared/config.ts';
 import { ROLES } from '../../src/shared/constants.ts';
-import type { CampusReport, HostView, PersonRow } from '../../src/shared/protocol.ts';
+import { mergePeople } from '../../src/shared/protocol.ts';
+import type { CampusReport, HostView, PersonPatch, PersonRow } from '../../src/shared/protocol.ts';
 import { sampleCampus } from '../../src/shared/sample-campus.ts';
 import type { Db } from '../../src/server/db/db.ts';
 import { freshDb, HostClient, joinMatch, Phone, SHARED, startServer, until } from '../server.ts';
@@ -52,8 +53,8 @@ const open = async (config: object) => {
       const key = `${squad}-${role}`;
       tokens[key] = r.body.token;
       const phone = new Phone(url, r.body.token);
-      const mine: Record<string, PersonRow> = (rows[key] = {});
-      phone.socket.on('people', (list: PersonRow[]) => { for (const row of list) mine[row.id] = row; });
+      rows[key] = {};
+      phone.socket.on('people', (list: PersonPatch[], all: boolean) => { rows[key] = mergePeople(rows[key]!, list, all); });
       phones[key] = await phone.ready();
       invite ||= phone.view.squad.code;
     }

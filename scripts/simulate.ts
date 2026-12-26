@@ -19,7 +19,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { practiceConfig, siruseriConfig } from '../src/shared/config.ts';
+import { lowCostConfig, practiceConfig, siruseriConfig } from '../src/shared/config.ts';
 import { ROLES } from '../src/shared/constants.ts';
 import type { Role } from '../src/shared/constants.ts';
 import type { Ack, FeedEntry, FireResult, MatchResults, PlayerCommand, PlayerView } from '../src/shared/protocol.ts';
@@ -32,7 +32,7 @@ import type { Campus } from '../src/shared/campus.ts';
 const flag = { type: 'boolean', default: false } as const;
 const { values } = parseArgs({ options: {
   url: { type: 'string' }, squads: { type: 'string', default: '25' }, seconds: { type: 'string', default: '60' }, yes: flag, 'keep-campus': flag,
-  shooter: flag, weak: flag, burst: flag, restart: flag, crash: flag, real: flag, port: { type: 'string', default: '3399' },
+  shooter: flag, weak: flag, burst: flag, restart: flag, crash: flag, real: flag, 'low-data': flag, port: { type: 'string', default: '3399' },
 } });
 const squads = Math.min(40, Number(values.squads));
 const seconds = Number(values.seconds);
@@ -144,7 +144,7 @@ async function wander(b: Bot): Promise<void> {
     at.x = Math.max(0, Math.min(1000, at.x + (Math.random() - 0.5) * 120));
     at.y = Math.max(0, Math.min(1000, at.y + (Math.random() - 0.5) * 120));
     await b.send({ type: 'locate', on: true, position: { ...spot(at.x, at.y), accuracyM: 8 + Math.random() * 25 } });
-    await wait(8_000);
+    await wait(Math.max(8_000, b.view.match.config.mapEverySec * 1_000));
   }
 }
 
@@ -220,9 +220,9 @@ const places = ready.campus.checkpoints.filter((c) => c.enabled).map((c) => c.id
 const coreZones = new Set(ready.campus.buildings.flatMap((b) => b.floors.flatMap((f) => f.zones.filter((z) => z.core).map((z) => z.id))));
 const cores = ready.campus.checkpoints.filter((c) => c.enabled && coreZones.has(c.zoneId)).map((c) => c.id);
 const { code } = await host<{ code: string }>('POST', '/api/host/match', {
-  keepSquads: false, config: real ? { ...siruseriConfig(), shooter: values.shooter, stationCapacity: Math.max(16, Math.ceil(squads / 7) * 4) } : {
+  keepSquads: false, config: real ? { ...(values['low-data'] ? lowCostConfig() : siruseriConfig()), shooter: values.shooter, stationCapacity: Math.max(16, Math.ceil(squads / 7) * 4) } : {
     ...practiceConfig(), allowIncompleteSquads: false, durationMin: 90, deploymentSec: 5, ringPercents: [], eventEverySec: 30, eventLengthSec: 25, finalePercent: 80, passQrs: 3, gatherSec: 900,
-    shooter: values.shooter, spawnWaves: 1, minTravelSec: 3, stationCapacity: Math.max(16, Math.ceil(squads / 7) * 4),
+    ...(values['low-data'] ? { mapEverySec: lowCostConfig().mapEverySec } : {}), shooter: values.shooter, spawnWaves: 1, minTravelSec: 3, stationCapacity: Math.max(16, Math.ceil(squads / 7) * 4),
   },
 });
 

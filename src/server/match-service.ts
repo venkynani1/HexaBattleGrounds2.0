@@ -1,7 +1,7 @@
 import type { Campus } from '../shared/campus.ts';
 import { GameConfigSchema, defaultConfig } from '../shared/config.ts';
 import type { GameConfig } from '../shared/config.ts';
-import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PersonRow, PlayerCommand, PlayerView } from '../shared/protocol.ts';
+import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, MatchResults, Notice, PersonPatch, PlayerCommand, PlayerView } from '../shared/protocol.ts';
 import type { Repo } from './db/repo.ts';
 import { createMatch, Engine, newPlayer, newSquad } from './engine/engine.ts';
 import { newId, newSecret } from './engine/ids.ts';
@@ -19,7 +19,7 @@ export interface PlayerLink {
   campus(campus: CampusView): void;
   board(rows: BoardRow[]): void;
   /** Positions that changed. `all` replaces everything the phone had. */
-  people(rows: PersonRow[], all: boolean): void;
+  people(rows: PersonPatch[], all: boolean): void;
   notice(notice: Notice): void;
   close(reason: 'replaced' | 'removed' | 'new_match'): void;
   /** Hangs up in a way that makes the phone connect again. */
@@ -37,9 +37,8 @@ const TICK_MS = 1_000;
 const PROGRESS: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
   'scan', 'mission.start', 'mission.submit', 'core.submit', 'core.sync', 'catchup.start', 'side.start', 'event.start', 'event.confirm', 'event.answer', 'event.hint', 'hint', 'drop.claim', 'broadcast', 'support.submit', 'item',
 ]);
+/** The rules can make this slower, together with the map, to save data. */
 const BOARD_EVERY_MS = 2_000;
-/** With a hundred players, sending every step to every phone would eat their data plans. */
-const PEOPLE_EVERY_MS = 3_000;
 /** After a longer outage than this, people have probably wandered off. The host decides when to go on. */
 export const AUTO_RESUME_MS = 5 * 60_000;
 
@@ -79,7 +78,7 @@ export class MatchService {
   protected lastBoard = '';
   protected lastBoardAt = 0;
   protected boardTimer: NodeJS.Timeout | null = null;
-  protected sentPeople = new Map<string, string>();
+  protected sentPeople = new Map<string, Map<string, string>>();
   protected lastPeopleAt = 0;
   protected peopleTimer: NodeJS.Timeout | null = null;
   /** Players whose own position is on other phones right now. */
@@ -418,8 +417,11 @@ export class MatchService {
     c.link.view(patch as Partial<PlayerView>);
   }
 
+  /** With a hundred players, sending every step to every phone at once would eat their data plans. */
+  protected get mapEveryMs(): number { return this.engine.state.config.mapEverySec * 1000; }
+
   protected pushBoard(): void {
-    const wait = this.lastBoardAt + BOARD_EVERY_MS - this.now();
+    const wait = this.lastBoardAt + (this.mapEveryMs > 3_000 ? this.mapEveryMs : BOARD_EVERY_MS) - this.now();
     if (wait > 0) {
       this.boardTimer ??= setTimeout(() => { this.boardTimer = null; this.pushBoard(); }, wait);
       return;
@@ -435,24 +437,31 @@ export class MatchService {
   protected pushPeople(): void {
     // A place that somebody has withdrawn, or that has grown too old, leaves the other phones now. Moves can wait.
     const withdrawn = [...this.shown].some((id) => !this.engine.state.players[id]?.spot);
-    const wait = withdrawn ? 0 : this.lastPeopleAt + PEOPLE_EVERY_MS - this.now();
+    const wait = withdrawn ? 0 : this.lastPeopleAt + this.mapEveryMs - this.now();
     if (wait > 0) {
       this.peopleTimer ??= setTimeout(() => { this.peopleTimer = null; this.pushPeople(); }, wait);
       return;
     }
     const now = people(this.engine);
     this.shown = new Set(now.filter((row) => row.spot).map((row) => row.id));
-    const changed = now.filter((row) => {
-      const text = JSON.stringify(row);
-      if (this.sentPeople.get(row.id) === text) return false;
-      this.sentPeople.set(row.id, text);
-      return true;
-    });
+    const changed: PersonPatch[] = [];
+    for (const row of now) {
+      const sent = this.sentPeople.get(row.id) ?? new Map<string, string>();
+      this.sentPeople.set(row.id, sent);
+      const patch: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(row)) {
+        const text = JSON.stringify(value);
+        if (sent.get(key) === text) continue;
+        sent.set(key, text);
+        patch[key] = value;
+      }
+      if (Object.keys(patch).length) changed.push({ ...patch, id: row.id });
+    }
     const here = new Set(now.map((row) => row.id));
     for (const id of this.sentPeople.keys()) {
       if (here.has(id)) continue;
       this.sentPeople.delete(id);
-      changed.push({ id, name: '', squadId: '', squad: 0, down: false, spot: null, qr: null });
+      changed.push({ id, gone: true });
     }
     if (changed.length === 0) return;
     this.lastPeopleAt = this.now();

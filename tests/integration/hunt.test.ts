@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Campus } from '../../src/shared/campus.ts';
 import { practiceConfig } from '../../src/shared/config.ts';
 import { ROLES } from '../../src/shared/constants.ts';
-import type { PersonRow } from '../../src/shared/protocol.ts';
+import { mergePeople } from '../../src/shared/protocol.ts';
+import type { PersonPatch, PersonRow } from '../../src/shared/protocol.ts';
 import { sampleCampus } from '../../src/shared/sample-campus.ts';
 import type { Db } from '../../src/server/db/db.ts';
 import { freshDb, HostClient, joinMatch, Phone, startServer, until } from '../server.ts';
@@ -58,7 +59,7 @@ describe.each([['one server', false], ['two servers', true]])('the live location
         const { body } = await joinMatch(url, { matchCode, name: `${squad} ${role}`, role, squad: invite ? { mode: 'join', code: invite } : { mode: 'create', name: squad } });
         const phone = new Phone(url, body.token);
         const map = new Map<string, PersonRow>();
-        phone.socket.on('people', (rows: PersonRow[], all: boolean) => { if (all) map.clear(); for (const r of rows) map.set(r.id, r); });
+        phone.socket.on('people', (rows: PersonPatch[], all: boolean) => { const next = mergePeople(Object.fromEntries(map), rows, all); map.clear(); for (const r of Object.values(next)) map.set(r.id, r); });
         await phone.ready();
         maps.set(phone, map);
         phones.push(phone);

@@ -153,6 +153,19 @@ export interface SpotView { x: number; y: number; at: number; gps: boolean }
 /** One player on everyone's map. Sent on its own, and only when it changes. `qr` is their last scan. */
 export interface PersonRow { id: string; name: string; squadId: string; squad: number; down: boolean; spot: SpotView | null; qr: { number: number; at: number } | null }
 
+/** After the first full list, only what changed about somebody is sent. With a hundred players that is most of the data. */
+export type PersonPatch = Partial<PersonRow> & { id: string; gone?: true };
+
+/** The list after an update. `all` starts it again. */
+export function mergePeople(old: Record<string, PersonRow>, rows: PersonPatch[], all: boolean): Record<string, PersonRow> {
+  const next = all ? {} : { ...old };
+  for (const { gone, ...row } of rows) {
+    if (gone) delete next[row.id];
+    else if (next[row.id] || row.name !== undefined) next[row.id] = { ...next[row.id], ...row } as PersonRow;
+  }
+  return next;
+}
+
 /** The safe circle on the players' map, in metres. */
 export interface RadarCircle { x: number; y: number; r: number; next: { r: number; at: number } | null }
 

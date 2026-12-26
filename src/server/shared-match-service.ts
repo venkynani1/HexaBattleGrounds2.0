@@ -356,7 +356,7 @@ export class SharedMatchService extends MatchService {
     if (command.type === 'badge') return this.answer(() => this.engine.liveBadge(this.engine.player(playerId)));
     if (command.type === 'locate' && command.position) {
       this.moves.set(playerId, command);
-      this.moveTimer ??= setTimeout(() => { this.moveTimer = null; this.saveMoves(); }, MOVES_EVERY_MS);
+      this.moveTimer ??= setTimeout(() => { this.moveTimer = null; this.saveMoves(); }, Math.max(MOVES_EVERY_MS, this.mapEveryMs));
       return { ok: true, data: {} };
     }
     return this.apply((wall) => {

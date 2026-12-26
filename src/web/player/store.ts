@@ -1,7 +1,8 @@
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import { create } from 'zustand';
-import type { Ack, BoardRow, CampusView, Notice, PersonRow, PlayerCommand, PlayerView } from '../../shared/protocol.ts';
+import type { Ack, BoardRow, CampusView, Notice, PersonPatch, PersonRow, PlayerCommand, PlayerView } from '../../shared/protocol.ts';
+import { mergePeople } from '../../shared/protocol.ts';
 import { setClock } from '../lib/clock.ts';
 import { feedback } from '../lib/feedback.ts';
 import { stayConnected } from '../lib/connection.ts';
@@ -106,11 +107,7 @@ function connect(token: string): void {
   });
   s.on('campus', (campus: CampusView) => set({ campus }));
   s.on('board', (board: BoardRow[]) => set({ board }));
-  s.on('people', (rows: PersonRow[], all: boolean) => set((old) => {
-    const people = all ? {} : { ...old.people };
-    for (const row of rows) { if (row.name) people[row.id] = row; else delete people[row.id]; }
-    return { people };
-  }));
+  s.on('people', (rows: PersonPatch[], all: boolean) => set((old) => ({ people: mergePeople(old.people, rows, all) })));
   s.on('notice', (notice: Notice) => {
     set((old) => ({ log: [notice, ...old.log].slice(0, 60) }));
     if (notice.kind === 'hit' || notice.kind === 'hurt' || notice.kind === 'down') { set({ hurtAt: Date.now() }); feedback('hurt'); }

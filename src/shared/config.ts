@@ -31,6 +31,8 @@ export const GameConfigSchema = z
     gpsKeepSec: int(30, 600, 120),
     /** Rivals' positions are rounded to squares this wide, in metres. 0 shows them as exactly as phones report them. */
     rivalGridM: int(0, 100, 10),
+    /** How often phones get the others' positions and the scores. Slower saves mobile data and hosting allowance. */
+    mapEverySec: int(2, 30, 3),
     /** Lets a squad that can no longer reach enough QR codes make up the missing ones with catch-up challenges. */
     catchUp: z.boolean().default(true),
     /** Offers squads without a pass one optional side mission during the final challenge. */
@@ -166,3 +168,9 @@ export const siruseriConfig = (): GameConfig =>
   GameConfigSchema.parse({
     durationMin: 75, deploymentSec: 360, passQrs: 7, challengeCooldownSec: 180, levelLimitSec: [180, 240, 300], shooter: false, surpriseEvents: true,
   });
+
+/**
+ * The same event with about half the traffic, for free hosting plans and small data plans: the map moves every ten
+ * seconds instead of three. Emergency stops, challenges and scores of your own squad are as quick as ever.
+ */
+export const lowCostConfig = (): GameConfig => GameConfigSchema.parse({ ...siruseriConfig(), mapEverySec: 10 });

@@ -5,7 +5,9 @@ import type { Ack, BoardRow, CampusView, HostCommand, HostView, JoinInput, Match
 import type { Repo } from './db/repo.ts';
 import { createMatch, Engine, newPlayer, newSquad } from './engine/engine.ts';
 import { newId, newSecret } from './engine/ids.ts';
+import { addPhoto, checkEntry } from './engine/events.ts';
 import { checkPhotographer, clearPhoto, setPhoto } from './engine/photo.ts';
+import { recheck } from './engine/readiness.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
 import { campusView, hostView, playerView } from './engine/view.ts';
@@ -48,7 +50,7 @@ export function nextMatch(old: MatchState, rules: GameConfig, keepSquads: boolea
   for (const squad of Object.values(old.squads)) next.state.squads[squad.id] = { ...newSquad(squad.name, squad.number!), id: squad.id, code: squad.code, photo: squad.photo ?? null };
   for (const p of Object.values(old.players)) {
     next.state.players[p.id] = {
-      ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, sharing: p.sharing, excused: p.excused, online: p.online, offlineSince: p.online ? null : 0,
+      ...newPlayer(p.squadId, p.name, p.role, rules), id: p.id, badgeTag: p.badgeTag, sharing: p.sharing, consent: p.consent, excused: p.excused, typed: p.typed, check: p.check, noTarget: p.noTarget, online: p.online, offlineSince: p.online ? null : 0,
     };
   }
   next.state.code = old.code;
@@ -76,6 +78,8 @@ export class MatchService {
   protected sentPeople = new Map<string, string>();
   protected lastPeopleAt = 0;
   protected peopleTimer: NodeJS.Timeout | null = null;
+  /** Players whose own position is on other phones right now. */
+  protected shown = new Set<string>();
   protected noticeId = 0;
   protected results: MatchResults | null = null;
   readonly metrics = { commands: 0, rejected: 0, pushes: 0, pushMsMax: 0, pushMsTotal: 0, saves: 0, saveErrors: 0, saveMsMax: 0 };
@@ -165,6 +169,9 @@ export class MatchService {
     const token = newSecret();
     await this.repo.addPlayerSession(token, this.engine.state.id, p.id, true);
     this.players.get(playerId)?.link.close('replaced');
+    // Permissions belong to a phone, not to a person.
+    recheck(p, { phone: true });
+    this.changed();
     await this.repo.audit('relink', { player: p.name });
     return token;
   }
@@ -247,6 +254,32 @@ export class MatchService {
     await this.repo.dropPhotos(squadId, null);
   }
 
+  /** Pictures are stored on their own. The match only knows their number, so no update to a phone ever carries one. */
+  async addEventPhoto(playerId: string, eventId: string, photoId: string, bytes: Buffer): Promise<number> {
+    const p = this.engine.player(playerId);
+    const { squadId } = p;
+    if (!this.hasEntry(eventId, photoId)) {
+      checkEntry(this.engine, p, eventId);
+      await this.repo.addEventPhoto(photoId, this.engine.state.id, squadId, eventId, bytes);
+    }
+    try {
+      return await this.mutate((e) => addPhoto(e, playerId, eventId, photoId));
+    } catch (error) {
+      if (!this.hasEntry(eventId, photoId)) await this.repo.deleteEventPhotos([photoId]);
+      throw error;
+    }
+  }
+  private hasEntry(eventId: string, photoId: string): boolean {
+    return this.engine.state.specials?.find((x) => x.id === eventId)?.photos.some((x) => x.id === photoId) ?? false;
+  }
+  /** Deletes pictures for good. The entries and their scores stay. */
+  async purgeEventPhotos(which: 'judged' | 'all'): Promise<number> {
+    const waiting = new Set(which === 'all' ? [] : this.engine.state.specials?.flatMap((x) => x.photos.filter((p) => p.status === 'pending').map((p) => p.id)));
+    const gone = (await this.repo.eventPhotoIds()).filter((id) => !waiting.has(id));
+    if (gone.length) await this.repo.deleteEventPhotos(gone);
+    return gone.length;
+  }
+
   /** Opens the next lobby. */
   async newMatch(keepSquads: boolean, config: unknown): Promise<{ code: string }> {
     const old = this.engine.state;
@@ -263,6 +296,7 @@ export class MatchService {
     this.pending = [];
     if (keepSquads) this.sendCampus();
     else for (const id of this.players.keys()) this.dropConnection(id, 'new_match');
+    await this.repo.purgeEventPhotos(24, next.state.id);
     await this.repo.audit('match.new', { keepSquads });
     this.changed();
     return { code: next.state.code };
@@ -276,7 +310,7 @@ export class MatchService {
     const connection: Connection = { link, sent: new Map() };
     this.players.set(playerId, connection);
     this.engine.tick(this.now());
-    this.engine.setOnline(playerId, true);
+    this.engine.setOnline(playerId, true, this.now());
     link.campus(campusView(this.engine));
     link.board(this.engine.board());
     link.people(people(this.engine), true);
@@ -287,7 +321,7 @@ export class MatchService {
     if (this.players.get(playerId)?.link !== link) return;
     this.players.delete(playerId);
     this.engine.tick(this.now());
-    this.engine.setOnline(playerId, false);
+    this.engine.setOnline(playerId, false, this.now());
     this.changed();
   }
   protected dropConnection(playerId: string, reason: 'removed' | 'new_match' | 'replaced'): void {
@@ -393,12 +427,15 @@ export class MatchService {
   }
 
   protected pushPeople(): void {
-    const wait = this.lastPeopleAt + PEOPLE_EVERY_MS - this.now();
+    // A place that somebody has withdrawn, or that has grown too old, leaves the other phones now. Moves can wait.
+    const withdrawn = [...this.shown].some((id) => !this.engine.state.players[id]?.spot);
+    const wait = withdrawn ? 0 : this.lastPeopleAt + PEOPLE_EVERY_MS - this.now();
     if (wait > 0) {
       this.peopleTimer ??= setTimeout(() => { this.peopleTimer = null; this.pushPeople(); }, wait);
       return;
     }
     const now = people(this.engine);
+    this.shown = new Set(now.filter((row) => row.spot).map((row) => row.id));
     const changed = now.filter((row) => {
       const text = JSON.stringify(row);
       if (this.sentPeople.get(row.id) === text) return false;

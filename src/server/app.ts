@@ -8,13 +8,16 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CampusSchema } from '../shared/campus.ts';
+import { allZones, CampusSchema } from '../shared/campus.ts';
+import type { Campus } from '../shared/campus.ts';
 import { HostCommandSchema, JoinSchema } from '../shared/protocol.ts';
 import { sampleCampus } from '../shared/sample-campus.ts';
-import { newSecret, STATION_PREFIX, TAG_PREFIX } from './engine/ids.ts';
+import { campusReport, readTemplate, templates } from './campus-report.ts';
+import { newId, newSecret, STATION_PREFIX, TAG_PREFIX } from './engine/ids.ts';
 import { must } from './engine/state.ts';
 import type { Env } from './env.ts';
 import { describeError } from './errors.ts';
+import { imageType, inOrder, redraw } from './images.ts';
 import type { MatchService } from './match-service.ts';
 import { attachSockets } from './sockets.ts';
 
@@ -25,14 +28,6 @@ const PHOTO_LIMIT = 600 * 1024;
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
 export const samePassword = (a: string, b: string): boolean => timingSafeEqual(digest(a), digest(b));
-
-/** Trusts the bytes, not the label: only real PNG, JPEG and WebP files are stored and served. */
-export function imageType(bytes: Buffer): string | null {
-  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
-  return null;
-}
 
 export async function buildApp(service: MatchService, env: Env, webRoot: string): Promise<FastifyInstance> {
   const app = Fastify({ trustProxy: (_address: string, hop: number) => hop < env.trustProxy, bodyLimit: 512 * 1024 });
@@ -112,11 +107,27 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
   app.put('/api/photo', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
     const id = await player(request);
     if (!id) return reply.status(401).send({ code: 'signed_out', message: 'Join the match first' });
-    const bytes = request.body;
-    // Phones redraw the picture before sending it, which drops the place and time that cameras write into a photo.
-    must(Buffer.isBuffer(bytes) && imageType(bytes) === 'image/jpeg' && bytes.length <= PHOTO_LIMIT, 'bad_image', 'That picture could not be used. Take another one');
+    const bytes = await inOrder(() => redraw(request.body, PHOTO_LIMIT));
     await service.setPhoto(id, bytes);
     return { ok: true };
+  });
+
+  /* Entries for photo events. The phone makes up the photo's id, so that sending it again after a lost answer is safe. */
+  app.put('/api/event-photo/:eventId/:photoId', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const id = await player(request);
+    if (!id) return reply.status(401).send({ code: 'signed_out', message: 'Join the match first' });
+    const { eventId, photoId } = z.object({ eventId: z.string().max(64), photoId: z.string().regex(/^[\w-]{16,40}$/) }).parse(request.params);
+    const seq = await inOrder(async () => service.addEventPhoto(id, eventId, photoId, await redraw(request.body, PHOTO_LIMIT)));
+    return { seq };
+  });
+  app.get('/api/event-photo/:photoId', async (request, reply) => {
+    const { photoId } = request.params as { photoId: string };
+    const viewer = await player(request);
+    const allowed = viewer !== null || (await isHost(request));
+    const photo = allowed ? await repo.eventPhoto(photoId) : null;
+    // Other squads get the same answer whether a photo exists or not.
+    if (!photo || (viewer !== null && service.engine.player(viewer).squadId !== photo.squadId)) return reply.status(404).send({ code: 'no_photo', message: 'That photo has been removed' });
+    return reply.header('Cache-Control', 'private, no-store').type('image/jpeg').send(photo.bytes);
   });
   // Anyone in the squad may take the photo down, not only the person who took it.
   app.delete('/api/photo', async (request, reply) => {
@@ -190,6 +201,13 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
       return { ok: true };
     });
 
+    host.delete('/api/host/event-photos', async (request) => {
+      const { which } = z.object({ which: z.enum(['judged', 'all']) }).parse(request.query);
+      const count = await service.purgeEventPhotos(which);
+      await repo.audit('event-photos.delete', { which, count });
+      return { count };
+    });
+
     host.get('/api/host/campus', async () => ({ ...(await repo.loadCampus()), codes: await repo.stationCodes(), prefix: STATION_PREFIX }));
     host.put('/api/host/campus', async (request) => {
       const { campus, revision } = z.object({ campus: CampusSchema, revision: z.number().int().min(0) }).parse(request.body);
@@ -200,10 +218,78 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
     });
     host.post('/api/host/campus/sample', async (request) => {
       const { revision } = z.object({ revision: z.number().int().min(0) }).parse(request.body);
-      await repo.saveCampus(sampleCampus(), revision);
+      await repo.saveCampus(sampleCampus(), revision, 'Replaced by the sample campus');
+      await repo.audit('campus.sample', {});
       await service.refreshContent();
       return { ...(await repo.loadCampus()), codes: await repo.stationCodes(), prefix: STATION_PREFIX };
     });
+    /* Drafts and versions. Nothing here touches the current campus until the Game Master makes something current. */
+    const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
+    const report = async (campus: Campus) => campusReport(campus, (await repo.loadCampus()).campus, await repo.stationCodes(), service.engine.state.config);
+    const activate = async (campus: Campus, revision: number, reason: string, codes?: Record<string, string>) => {
+      must(service.engine.state.status === 'lobby' || service.engine.state.status === 'ended', 'running', 'The campus cannot be replaced during a match');
+      await repo.saveCampus(campus, revision, reason, codes);
+      await service.refreshContent();
+      return { ...(await repo.loadCampus()), codes: await repo.stationCodes(), prefix: STATION_PREFIX };
+    };
+    const Revision = z.object({ revision: z.number().int().min(0) });
+    const big = { bodyLimit: 2 * 1024 * 1024 };
+
+    host.get('/api/host/campus/versions', async () => repo.versions());
+    host.get('/api/host/campus/versions/:id', async (request) => {
+      const found = await repo.version(z.coerce.number().int().parse(idOf(request)));
+      must(found, 'gone', 'That version no longer exists');
+      return { campus: found.campus, report: await report(found.campus) };
+    });
+    host.post('/api/host/campus/versions/:id/restore', async (request) => {
+      const { revision } = Revision.parse(request.body);
+      const id = z.coerce.number().int().parse(idOf(request));
+      const found = await repo.version(id);
+      must(found, 'gone', 'That version no longer exists');
+      const out = await activate(found.campus, revision, 'Rolled back', found.codes);
+      await repo.audit('campus.restore', { version: id, name: found.campus.name });
+      return out;
+    });
+    host.get('/api/host/templates', async () => templates(env.templatesDir));
+    host.get('/api/host/drafts', async () => repo.drafts());
+    host.post('/api/host/drafts', big, async (request) => {
+      const body = z.union([z.object({ template: z.string().max(120) }), z.object({ campus: CampusSchema })]).parse(request.body);
+      let campus: Campus | null;
+      if ('campus' in body) campus = body.campus;
+      else {
+        must((await templates(env.templatesDir)).some((t) => t.file === body.template), 'gone', 'That file is not in the templates folder');
+        campus = await readTemplate(env.templatesDir, body.template);
+      }
+      must(campus, 'bad_file', 'That campus file has a mistake');
+      const id = newId();
+      await repo.addDraft(id, campus);
+      await repo.audit('draft.add', { id, name: campus.name });
+      return { id };
+    });
+    host.get('/api/host/drafts/:id', async (request) => {
+      const found = await repo.draft(idOf(request));
+      must(found, 'gone', 'That draft no longer exists');
+      return { ...found, report: await report(found.campus) };
+    });
+    host.put('/api/host/drafts/:id', big, async (request) => {
+      const { campus, revision } = Revision.extend({ campus: CampusSchema }).parse(request.body);
+      const next = await repo.saveDraft(idOf(request), campus, revision);
+      return { campus, revision: next, report: await report(campus) };
+    });
+    host.delete('/api/host/drafts/:id', async (request) => {
+      await repo.deleteDraft(idOf(request));
+      await repo.audit('draft.delete', { id: idOf(request) });
+      return { ok: true };
+    });
+    host.post('/api/host/drafts/:id/activate', async (request) => {
+      const { revision } = Revision.parse(request.body);
+      const found = await repo.draft(idOf(request));
+      must(found, 'gone', 'That draft no longer exists');
+      const out = await activate(found.campus, revision, `Replaced by the draft “${found.campus.name}”`);
+      await repo.audit('campus.activate', { draft: idOf(request), name: found.campus.name, zones: allZones(found.campus).length });
+      return out;
+    });
+
     host.post('/api/host/campus/codes', async (request) => {
       const { ids } = z.object({ ids: z.array(z.string()).min(1).max(150) }).parse(request.body);
       must(service.engine.state.status === 'lobby' || service.engine.state.status === 'ended', 'running', 'Codes cannot change during a match');
@@ -234,7 +320,10 @@ export async function buildApp(service: MatchService, env: Env, webRoot: string)
       return { prefix: TAG_PREFIX, badges: Object.entries(tags).map(([code, number]) => ({ code, number })).filter((b) => b.number <= count).sort((a, b) => a.number - b.number) };
     });
 
-    host.get('/api/host/feed', async () => repo.feed(service.engine.state.id, 200));
+    host.get('/api/host/feed', async (request) => {
+      const { q, before } = z.object({ q: z.string().trim().max(60).default(''), before: z.coerce.number().int().optional() }).parse(request.query);
+      return repo.feed(service.engine.state.id, 200, q, before ?? null);
+    });
     host.get('/api/host/audit', async () => repo.auditLog(200));
     host.get('/api/host/history', async () => repo.history());
     host.delete('/api/host/history/:id', async (request) => {

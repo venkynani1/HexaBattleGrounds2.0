@@ -12,3 +12,5 @@ release/
 coverage/
 # Real floor plans are confidential. They live in the database, never in Git.
 private/
+campus-templates/
+*.campus.json

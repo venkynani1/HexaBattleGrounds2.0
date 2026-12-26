@@ -13,8 +13,8 @@ await build({
   ...options,
   entryPoints: ['src/server/vercel.ts'],
   outfile: 'dist/server/vercel.js',
-  // The built-in database is not used on Vercel. The others are optional extras that are not installed.
-  external: ['@electric-sql/pglite', 'pg-native', 'bufferutil', 'utf-8-validate'],
+  // The built-in database is not used on Vercel, and sharp is not JavaScript. The others are optional extras that are not installed.
+  external: ['sharp', '@electric-sql/pglite', 'pg-native', 'bufferutil', 'utf-8-validate'],
   banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
 });
 await cp('src/server/db/migrations', 'dist/server/db/migrations', { recursive: true });

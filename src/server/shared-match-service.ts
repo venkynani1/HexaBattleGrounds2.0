@@ -8,6 +8,7 @@ import { hashToken } from './db/repo.ts';
 import { createMatch, Engine } from './engine/engine.ts';
 import { people } from './engine/radar.ts';
 import { newSecret } from './engine/ids.ts';
+import { recheck } from './engine/readiness.ts';
 import { must } from './engine/state.ts';
 import type { GameEvent, MatchContent, MatchState } from './engine/state.ts';
 import { campusView, hostView } from './engine/view.ts';
@@ -243,7 +244,7 @@ export class SharedMatchService extends MatchService {
   }
   private unlink(playerId: string): void {
     delete this.snap.links[playerId];
-    this.engine.setOnline(playerId, false);
+    this.engine.setOnline(playerId, false, this.clockNow());
   }
 
   /** Tells the phones on this server what changed, whichever server changed it. */
@@ -329,6 +330,8 @@ export class SharedMatchService extends MatchService {
     const token = newSecret();
     const name = await this.apply((_wall, extra) => {
       const p = this.engine.player(playerId);
+      recheck(p, { phone: true });
+      this.moves.delete(playerId);
       const matchId = this.engine.state.id;
       extra.push(async (q) => {
         await q.query('DELETE FROM shadows.player_sessions WHERE match_id = $1 AND player_id = $2', [matchId, playerId]);
@@ -396,6 +399,7 @@ export class SharedMatchService extends MatchService {
       const next = nextMatch(old, rules ?? old.config, keepSquads, content);
       extra.push(async (q) => {
         await this.repo.writeMatch(q, old.id, 'ended', JSON.stringify(old), results, wall);
+        await q.query('DELETE FROM shadows.event_photos', []);
         await this.repo.createMatch(next.state, q);
         if (keepSquads) await this.repo.moveToMatch(old.id, next.state.id, q);
       });
@@ -422,7 +426,7 @@ export class SharedMatchService extends MatchService {
       if (this.players.get(playerId) !== connection || !this.engine.state.players[playerId]) return;
       this.snap.alive[this.id] ??= wall;
       this.snap.links[playerId] = connection.id;
-      this.engine.setOnline(playerId, true);
+      this.engine.setOnline(playerId, true, wall);
     }).then(() => {
       if (this.players.get(playerId) !== connection) return;
       connection.matchId = this.engine.state.id;

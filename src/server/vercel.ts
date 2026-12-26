@@ -20,6 +20,7 @@ const db = await openDb(env.databaseUrl, null);
 await migrate(db, join(dirname(fileURLToPath(import.meta.url)), 'db', 'migrations'));
 const repo = new Repo(db);
 await repo.purge(env.retentionDays);
+await repo.purgeEventPhotos(env.photoHours, null);
 const service = new SharedMatchService(repo);
 await service.start();
 const app = await buildApp(service, env, '');

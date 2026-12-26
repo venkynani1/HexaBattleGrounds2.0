@@ -17,6 +17,7 @@ const db = await openDb(env.databaseUrl, env.dataDir);
 await migrate(db, join(here, 'db', 'migrations'));
 const repo = new Repo(db);
 await repo.purge(env.retentionDays);
+await repo.purgeEventPhotos(env.photoHours, null);
 
 const service = env.severalServers ? new SharedMatchService(repo) : new MatchService(repo);
 await service.start();
@@ -35,13 +36,15 @@ OFFICE SHADOWS is running
   Database      ${db.kind === 'postgres' ? 'PostgreSQL' : `embedded, in ${env.dataDir}`}${env.generatedPassword ? `\n  Host password ${env.hostPassword}  (new each start; set HOST_PASSWORD to choose one)` : ''}
 ${env.publicUrl ? '' : `\n  On this network: ${lan.join('  ') || 'none found'}\n  Phone cameras only work over HTTPS. See docs/DEPLOYMENT.md.\n`}`);
 
-const daily = setInterval(() => { repo.purge(env.retentionDays).catch((e: unknown) => console.error('Clean-up failed:', e)); }, 86_400_000);
+const hourly = setInterval(() => {
+  repo.purge(env.retentionDays).then(() => repo.purgeEventPhotos(env.photoHours, null)).catch((e: unknown) => console.error('Clean-up failed:', e));
+}, 3_600_000);
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
-    clearInterval(daily);
+    clearInterval(hourly);
     app.close().then(() => service.stop()).then(() => db.close()).then(() => process.exit(0), (e: unknown) => {
       console.error('Shutdown failed:', e);
       process.exit(1);

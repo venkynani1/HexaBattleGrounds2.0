@@ -93,6 +93,23 @@ test('the ten-minute desk demo works as written', async ({ browser }) => {
     await expect(owlBoss.getByRole('heading', { name: 'Your pass to the final' })).toBeVisible();
   });
 
+  await test.step('the health number stays readable on narrow phones', async () => {
+    const size = owlBoss.viewportSize()!;
+    await owlBoss.getByRole('button', { name: 'Map', exact: true }).click();
+    for (const width of [320, 360, 375, 390, 412]) {
+      await owlBoss.setViewportSize({ width, height: 640 });
+      // The longest role name is the hard case for this card.
+      const [card, health] = await owlBoss.locator('.vitals').evaluate((el) => {
+        el.querySelector('.role-name')!.textContent = 'THE STALKER';
+        return [el, el.querySelector('strong.tabular')!].map((e) => e.getBoundingClientRect().right);
+      });
+      expect(health, `at ${width} pixels`).toBeLessThanOrEqual(card!);
+      expect(await owlBoss.evaluate(() => document.documentElement.scrollWidth), `at ${width} pixels`).toBeLessThanOrEqual(width);
+      await shot(owlBoss, `demo-narrow-${width}`);
+    }
+    await owlBoss.setViewportSize(size);
+  });
+
   await test.step('E. a surprise', async () => {
     await open('Events');
     await host.locator('.kinds button', { hasText: 'Golden' }).click();
